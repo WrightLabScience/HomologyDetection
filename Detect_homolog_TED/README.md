@@ -11,4 +11,3 @@ Notes for where to download dataset from public source, how to used the provided
 - `GetDomains.4.r` - download TED domains
 - `parse_outfmt0.8.py` - parse USalign result
 - `pelican_USalign_GLM.1.sh` - copy domain files on OSG using pelican, run USalign, and parse result
-- `USalign.cpp` - modified USalign tool to output secondary structure information

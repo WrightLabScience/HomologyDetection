@@ -20,6 +20,14 @@ inter_pairs_v3.csv # non-homolog, should be classified as 0
 intra_pairs_v3.csv # homolog, should be classified as 1
 
 
+## USalign modification
+# Add the five lines of code below at line 4500 of USalign.cpp. This will generate two new lines at the beginning of the output, representing the predicted secondary structures of both sequences.
+for (i=0; i < len1; i++)
+cout << secx[i];
+cout << "\n";
+for (i=0; i < len2; i++)
+cout << secy[i];
+
 
 ################################# run US-align on OSG (training data run 1) #################################
 

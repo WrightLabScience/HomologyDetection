@@ -11,5 +11,4 @@ Notes for where to download dataset from public source, how to used the provided
 - [out_intra_pairs_v3.txt](out_intra_pairs_v3.txt) - intra-homolog domain pairs with features parsed from USalign result
 
 ## Scripts:
-- `parse_outfmt0.5.py` - parse features from USalign result 
-- `USalign.cpp` - modified USalign tool to output secondary structure information
+- `parse_outfmt0.5.py` - parse features from USalign result
