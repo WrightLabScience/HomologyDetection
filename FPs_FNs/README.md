@@ -10,7 +10,7 @@ Notes for where to download dataset from public source, how to used the provided
 - [all_pairs.tsv.gz](all_pairs.tsv.gz) - homology detection result of the training set from CATH
 
 
-## Results:
+## Figures:
 - [FigS1.high_score_FPs.v3.svg](FigS1.high_score_FPs.v3.svg) - Figure S1. Top ten highest scoring false positive predictions
 - [FigS2.low_score_FNs.v3.svg](FigS2.low_score_FNs.v3.svg) - Figure S2. Top ten lowest scoring false negative predictions
 
