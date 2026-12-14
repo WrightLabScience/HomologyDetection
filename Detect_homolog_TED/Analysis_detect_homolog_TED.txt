@@ -1,0 +1,505 @@
+Analysis_detect_homolog_TED.txt
+
+Shu-Ting Cho <shutingcho@pitt.edu>
+
+# Fig2&3. Detect homology between TED domain pairs in proteomes
+
+# get TED list from ted_365m.domain_summary.cath.globularity.taxid.tsv for each proteome (https://zenodo.org/records/13908086)
+
+######################################################## proteome_taxid ########################################################
+mkdir -p proteome_taxid
+
+wget "https://zenodo.org/records/13908086/files/ted_365m.domain_summary.cath.globularity.taxid.tsv.gz?download=1" -O ted_365m.domain_summary.cath.globularity.taxid.tsv.gz
+
+vim proteome_taxid.slurm
+#!/bin/bash
+
+#SBATCH -J taxid.1
+#SBATCH -p big_memory
+#SBATCH --mem=250G
+#SBATCH -c 1
+
+# setup SCRDIR
+SCRDIR=/scr/${SLURM_JOB_ID}
+mkdir /scr/${SLURM_JOB_ID}
+cd $SCRDIR
+echo "SCRDIR:" /net/$SLURMD_NODENAME/scr/${SLURM_JOB_ID}
+start_time=$(date +%s)
+echo "# Job start: $(date)"
+
+# get var
+output='/net/dali/home/mscbio/shc167/project/proj04/proj04.06/proteome_taxid'
+
+# upload files
+rsync -av ted_365m.domain_summary.cath.globularity.taxid.tsv.gz ${SCRDIR}/ted_365m.tsv.gz
+
+# load module for python
+# module load anaconda
+
+# run script
+zcat ted_365m.tsv.gz | cut -f13 | sort -u > proteome_taxid.txt
+echo "Done. $(wc -l < proteome_taxid.txt) unique species."
+head proteome_taxid.txt
+
+# download files
+rsync -av proteome_taxid.txt ${output}/
+
+# clean files
+trap "rm -r $SCRDIR" EXIT
+
+end_time=$(date +%s)
+elapsed=$((end_time - start_time))
+elapsed_min=$((elapsed / 60))
+elapsed_sec=$((elapsed % 60))
+echo "# Job end: $(date)"
+echo "# Elapsed time: ${elapsed_min}m${elapsed_sec}s"
+
+# echo information
+echo $SLURM_SUBMIT_DIR
+echo $SLURMD_NODENAME
+echo $SLURM_JOB_ID
+#echo $SLURM_ARRAY_TASK_ID
+#echo $abbr
+############################# END OF SCRIPT #############################
+# run slurm
+mkdir runSlurm_proteome_taxid/
+cd runSlurm_proteome_taxid/
+sbatch proteome_taxid.slurm
+
+
+
+vim queue_list.1.txt # proteomes < 1G
+UP000000429	85962	HELPY
+UP000000535	242231	NEIG1
+UP000000559	237561	CANAL
+UP000000579	71421	HAEIN
+UP000000586	171101	STRR6
+UP000000625	83333	ECOLI
+UP000000799	192222	CAMJE
+UP000000805	243232	METJA
+UP000000806	272631	MYCLE
+UP000001014	99287	SALTY
+UP000001584	83332	MYCTU
+UP000002311	559292	YEAST
+UP000002438	208964	PSEAE
+UP000002485	284812	SCHPO
+UP000002716	300267	SHIDS
+UP000006304	1133849	9NOCA1
+UP000007841	1125630	KLEPH
+UP000008816	93061	STAA8
+
+vim queue_list.2.txt # proteomes > 1G
+UP000000437	7955	DANRE
+UP000000589	10090	MOUSE
+UP000000803	7227	DROME
+UP000001450	36329	PLAF7
+UP000001631	447093	AJECG
+UP000001940	6239	CAEEL
+UP000002059	502779	PARBA
+UP000002195	44689	DICDI
+UP000002296	353153	TRYCC
+UP000002494	10116	RAT
+UP000005640	9606	HUMAN
+UP000006548	3702	ARATH
+UP000006672	6279	BRUMA
+UP000007305	4577	MAIZE
+UP000008153	5671	LEIIN
+UP000008524	185431	TRYB2
+UP000008827	3847	SOYBN
+UP000008854	6183	SCHMA
+UP000018087	1391915	SPOS1
+UP000024404	6282	ONCVO
+UP000030665	36087	TRITR
+UP000035681	6248	STRER
+UP000053029	1442368	9EURO2
+UP000059680	39947	ORYSJ
+UP000078237	100816	9PEZI1
+UP000094526	86049	9EURO1
+UP000270924	6293	WUCBA
+UP000274756	318479	DRAME
+
+
+
+######################################################## extract_TED_table ########################################################
+mkdir -p extract_TED_table
+vim extract_TED_table.slurm
+#!/bin/bash
+
+#SBATCH -J TED.1
+#SBATCH -p dept_cpu
+#SBATCH --mem=4G
+#SBATCH -c 1
+
+# setup SCRDIR
+SCRDIR=/scr/${SLURM_JOB_ID}
+mkdir /scr/${SLURM_JOB_ID}
+cd $SCRDIR
+echo "SCRDIR:" /net/$SLURMD_NODENAME/scr/${SLURM_JOB_ID}
+start_time=$(date +%s)
+echo "# Job start: $(date)"
+
+# get var
+output='/net/dali/home/mscbio/shc167/project/proj04/proj04.06/extract_TED_table'
+mkdir -p ${output}
+
+# upload files
+rsync -av ted_365m.domain_summary.cath.globularity.taxid.tsv.gz ${SCRDIR}/ted_365m.tsv.gz
+
+taxid_set=`cut -f2 /net/dali/home/mscbio/shc167/project/proj04/proj04.06/queue_list.2.txt`
+
+# single pass through TED file, split into per-proteome files
+echo "# Scanning TED file..."
+zcat ted_365m.tsv.gz | gawk -F'\t' \
+	-v ids="${taxid_set}" '
+BEGIN {
+	n = split(ids, arr, "\n")
+	for (i=1; i<=n; i++) taxids[arr[i]] = 1
+}
+{
+	match($13, /tax_id-([0-9]+)-/, arr) 
+	if (arr[1] in taxids) print > ("summaryTED_" arr[1] ".tsv")
+}'
+# match($13, /proteome-tax_id-([0-9]+)-0_v4/, arr)
+# generate lookup tables
+for taxid in ${taxid_set}; do
+	if [ -f summaryTED_${taxid}.tsv ]; then
+		n=$(wc -l < summaryTED_${taxid}.tsv)
+		echo "# ${taxid}: ${n} domains"
+		awk -F'\t' 'BEGIN{OFS="\t"} {print $1, NR, $14}' summaryTED_${taxid}.tsv > lookupCATH_${taxid}.tsv
+		rsync -av summaryTED_${taxid}.tsv lookupCATH_${taxid}.tsv ${output}/
+	else
+		echo "# WARNING: no domains found for taxid=${taxid}"
+	fi
+done
+
+# download files
+#rsync -av summaryTED_*.tsv lookupCATH_*.tsv ${output}/
+
+# clean files
+trap "rm -r $SCRDIR" EXIT
+
+end_time=$(date +%s)
+elapsed=$((end_time - start_time))
+elapsed_min=$((elapsed / 60))
+elapsed_sec=$((elapsed % 60))
+echo "# Job end: $(date)"
+echo "# Elapsed time: ${elapsed_min}m${elapsed_sec}s"
+
+# echo information
+echo $SLURM_SUBMIT_DIR
+echo $SLURMD_NODENAME
+echo $SLURM_JOB_ID
+############################# END OF SCRIPT #############################
+# run slurm
+mkdir runSlurm_extract_TED_table/
+cd runSlurm_extract_TED_table/
+sbatch extract_TED_table.slurm
+
+
+
+######################################################## GetDomains ########################################################
+# download domain pdbs from TED for each proteome (take 4577 as an example)
+taxid=4577
+wc -l extract_TED_table/lookupCATH_${taxid}.tsv
+
+############# OSGWrapper.sh #############
+mkdir -p ./GetDomains.${taxid}/logs; cd ./GetDomains.${taxid}/;
+vim ./GetDomains.${taxid}/OSGWrapper.sh
+
+#!/bin/bash
+start_time=$(date +%s)
+echo "# Job start: $(date)"
+
+Rscript ./GetDomains.4.r ${1} 100 ${2}
+
+rm -r ${2} GetDomains.4.r
+
+end_time=$(date +%s)
+elapsed=$((end_time - start_time))
+elapsed_min=$((elapsed / 60))
+elapsed_sec=$((elapsed % 60))
+echo "# Elapsed time: ${elapsed_min}m${elapsed_sec}s"
+########### END OF SCRIPT ###########
+
+############# OSG Submit #############
+vim ./GetDomains.${taxid}/GetDomains.sub
+universe = vanilla
+executable = OSGWrapper.sh
+arguments = $(Process) lookupCATH_4577.tsv
+
+output        = logs/job.$(Process).out
+error         = logs/job.$(Process).error
+log           = logs/job.$(Process).log
+
+requirements = Arch == "X86_64" && HAS_SINGULARITY == True && OSG_HOST_KERNEL_VERSION >= 31000 && SINGULARITY_CAN_USE_SIF == False
+request_cpus = 1
+request_memory = 1GB
+request_disk = 1GB
+
++SingularityImage = "/cvmfs/singularity.opensciencegrid.org/npcooley/synextend:slim.1.22.0"
++JobDurationCategory = "Medium"
+
+# IF using a docker container, only send the RScript and any associated data files
+transfer_input_files = extract_TED_table/lookupCATH_4577.tsv,\
+                       GetDomains.4.r
+
+max_idle = 1000
+
+queue 3038
+########### END OF SCRIPT ###########
+# submit jobs
+cd ./GetDomains.${taxid}/; condor_submit GetDomains.sub
+
+
+# check and move downloaded files
+cd GetDomains.${taxid}/
+mkdir source_data_06182026/domains.${taxid}/
+rsync -az GetDomains.${taxid}/ source_data_06182026/domains.${taxid}/
+cat extract_TED_table/lookupCATH_${taxid}.tsv | wc -l
+find GetDomains.${taxid}/ -maxdepth 1 -name '*.pdb' | wc -l
+find source_data_06182026/domains.${taxid}/ -maxdepth 1 -name '*.pdb' | wc -l
+find GetDomains.${taxid}/ -maxdepth 1 -name '*.pdb' -delete
+
+cd source_data_06182026/domains.${taxid}/
+rm -rf failed_list.1.txt GetDomains.sub logs/ OSGWrapper.sh present_list.txt
+
+
+# check failed and retry
+ls source_data_06182026/domains.${taxid}/ | sed 's/\.pdb$//' | sort -n > GetDomains.${taxid}/present_list.txt
+awk 'NR==FNR {present[$1]=1; next} !($2 in present)' GetDomains.${taxid}/present_list.txt extract_TED_table/lookupCATH_${taxid}.tsv > GetDomains.${taxid}/failed_list.1.txt
+wc -l GetDomains.${taxid}/failed_list.1.txt
+
+
+############# OSG Submit #############
+cd GetDomains.${taxid}/
+vim GetDomains.${taxid}/OSGWrapper.sh
+
+vim GetDomains.${taxid}/GetDomains.sub
+universe = vanilla
+executable = OSGWrapper.sh
+arguments = $(Process) failed_list.1.txt
+
+output        = logs/job.$(Cluster).$(Process).out
+error         = logs/job.$(Cluster).$(Process).error
+log           = logs/job.$(Cluster).$(Process).log
+
+requirements = Arch == "X86_64" && HAS_SINGULARITY == True && OSG_HOST_KERNEL_VERSION >= 31000 && SINGULARITY_CAN_USE_SIF == False
+request_cpus = 1
+request_memory = 1GB
+request_disk = 1GB
+
++SingularityImage = "/cvmfs/singularity.opensciencegrid.org/npcooley/synextend:slim.1.22.0"
++JobDurationCategory = "Medium"
+
+# IF using a docker container, only send the RScript and any associated data files
+transfer_input_files = GetDomains.4577/failed_list.1.txt,\
+                       GetDomains.4.r
+
+max_idle = 200
+
+queue 258
+########### END OF SCRIPT ###########
+# submit jobs
+cd GetDomains.${taxid}/; rm -f logs/*; condor_submit GetDomains.sub
+
+
+
+######################################################## US-align ########################################################
+# Run US-align and homology detection on domain pairs
+
+## modify USalign.cpp: Add the five lines of code at line 4500 of USalign.cpp.
+# for (i=0; i < len1; i++)
+# cout << secx[i];
+# cout << "\n";
+# for (i=0; i < len2; i++)
+# cout << secy[i];
+
+# This will generate two new lines at the beginning of the output, representing the predicted secondary structures of both sequences.
+
+taxid=4577
+
+# check PDB number
+cat extract_TED_table/lookupCATH_${taxid}.tsv | wc -l
+find source_data_06182026/domains.${taxid}/ -maxdepth 1 -name '*.pdb' | wc -l
+
+# clean files
+cd source_data_06182026/domains.${taxid}/
+rm -rf failed_list.1.txt GetDomains.sub logs/ OSGWrapper.sh present_list.txt
+rm -rf GetDomains.${taxid}/
+
+
+mkdir -p pred.${taxid}/logs
+n=`wc -l < extract_TED_table/lookupCATH_${taxid}.tsv`
+rm -f pred.${taxid}/queue_list.0.txt
+# generate queue_list: batch_i, block_start_A, block_start_B
+block_size=100
+batch_i=1
+for ((a=1; a<=n; a+=block_size)); do
+    for ((b=a; b<=n; b+=block_size)); do
+        echo "${batch_i},${a},${b}" >> pred.${taxid}/queue_list.0.txt
+        batch_i=$((batch_i+1))
+    done
+done
+echo "# ${taxid} - n_pdb: ${n} Total batches: $((batch_i-1))"
+
+
+wc -l extract_TED_table/lookupCATH_${taxid}.tsv # get par for pelican_USalign_GLM.1.sh
+
+############# OSGWrapper.sh #############
+vim pred.${taxid}/OSGWrapper.sh
+#!/bin/bash
+start_time=$(date +%s)
+echo "# Job start: $(date)"
+
+bash ./pelican_USalign_GLM.1.sh ${1} ${2} ${3} 125361 'osdf://source_data_06182026/domains.4577/' 'present_pdb_list.txt'
+# rm files
+rm -f present_pdb_list.txt pelican_USalign_GLM.1.sh *.pdb
+
+end_time=$(date +%s)
+elapsed=$((end_time - start_time))
+elapsed_min=$((elapsed / 60))
+elapsed_sec=$((elapsed % 60))
+echo "# Elapsed time: ${elapsed_min}m${elapsed_sec}s"
+
+# check result
+if [ -f out_${1}_${2}_${3}.txt ]
+then
+	echo "Output exists"
+	exit 0
+else
+	echo "Output does not exist"
+	exit 1
+fi
+########### END OF SCRIPT ###########
+
+ls -1 source_data_06182026/domains.${taxid}/ | sed 's/\.pdb$//' | sort -n > pred.${taxid}/present_pdb_list.txt
+wc -l pred.${taxid}/present_pdb_list.txt
+
+############# OSG Submit #############
+cd pred.${taxid}/; vim pred.${taxid}/pred.1.sub
+
+universe = vanilla
+executable = OSGWrapper.sh
+arguments = $(batch_i) $(block_start_A) $(block_start_B)
+
+output        = logs/job.$(Cluster).$(batch_i)_$(block_start_A)_$(block_start_B).out
+error         = logs/job.$(Cluster).$(batch_i)_$(block_start_A)_$(block_start_B).error
+log           = logs/job.$(Cluster).$(batch_i)_$(block_start_A)_$(block_start_B).log
+
+requirements = Arch == "X86_64" && HAS_SINGULARITY == True && OSG_HOST_KERNEL_VERSION >= 31000 && SINGULARITY_CAN_USE_SIF == False
+request_cpus = 1
+request_memory = 1GB
+request_disk = 1GB
+
++SingularityImage = "/cvmfs/singularity.opensciencegrid.org/htc/rocky:9"
++JobDurationCategory = "Medium"
+
+# IF using a docker container, only send the RScript and any associated data files
+transfer_input_files = USalign,\
+                       parse_outfmt0.8.py,\
+                       pelican_USalign_GLM.1.sh,\
+                       pred.4577/present_pdb_list.txt
+
+on_exit_hold = ((ExitBySignal == True) || (ExitCode != 0)) && (NumJobStarts < 5)
+# release a job that has been held, after it has been held for 10 minutes, up to a maximum of 10 retries
+periodic_release = (JobStatus == 5) && (NumJobStarts < 10) && ((CurrentTime - EnteredCurrentStatus) > 600)
+
+max_idle = 1000
+
+queue batch_i,block_start_A,block_start_B from pred.4577/queue_list.0.txt
+########### END OF SCRIPT ###########
+# submit jobs
+taxid=4577
+rm -f pred.${taxid}/logs/*
+cd pred.${taxid}/; condor_submit pred.1.sub
+
+
+# check parser error
+cd pred.${taxid}/; grep -r 'ERROR' . --include='out_*.txt'
+
+# missing results
+vim find_missing.sh
+#!/bin/bash
+queue=pred.4577/queue_list.0.txt
+outdir=pred.4577
+
+while IFS=, read -r a b c; do
+    f="$outdir/out_${a}_${b}_${c}.txt"
+    if [ ! -f "$f" ]; then
+        echo "${a},${b},${c}"
+    fi
+done < "$queue" > missing_pred_4577.txt
+########### END OF SCRIPT ###########
+chmod +x find_missing.sh
+nohup ./find_missing.sh > find_missing.log 2>&1 < /dev/null &
+cat find_missing.log
+cat missing_pred_4577.txt
+
+
+# rerun failed domain pairs
+############# OSG Submit #############
+cd pred.${taxid}/; vim pred.${taxid}/pred.1.sub
+
+universe = vanilla
+executable = OSGWrapper.sh
+arguments = $(batch_i) $(block_start_A) $(block_start_B)
+
+output        = logs/job.$(Cluster).$(batch_i)_$(block_start_A)_$(block_start_B).out
+error         = logs/job.$(Cluster).$(batch_i)_$(block_start_A)_$(block_start_B).error
+log           = logs/job.$(Cluster).$(batch_i)_$(block_start_A)_$(block_start_B).log
+
+requirements = Arch == "X86_64" && HAS_SINGULARITY == True && OSG_HOST_KERNEL_VERSION >= 31000 && SINGULARITY_CAN_USE_SIF == False
+request_cpus = 1
+request_memory = 1GB
+request_disk = 1GB
+
++SingularityImage = "/cvmfs/singularity.opensciencegrid.org/htc/rocky:9"
++JobDurationCategory = "Medium"
+
+# IF using a docker container, only send the RScript and any associated data files
+transfer_input_files = USalign,\
+					   parse_outfmt0.8.py,\
+					   pelican_USalign_GLM.1.sh,\
+					   pred.4577/present_pdb_list.txt
+
+on_exit_hold = ((ExitBySignal == True) || (ExitCode != 0)) && (NumJobStarts < 5)
+# release a job that has been held, after it has been held for 10 minutes, up to a maximum of 10 retries
+periodic_release = (JobStatus == 5) && (NumJobStarts < 10) && ((CurrentTime - EnteredCurrentStatus) > 600)
+
+max_idle = 1000
+
+queue batch_i,block_start_A,block_start_B from (
+	2107704,139301,148701
+	1731702,101801,161001
+	1570615,89001,109901
+)
+
+########### END OF SCRIPT ###########
+taxid=4577
+rm -rf pred.${taxid}/logs; mkdir pred.${taxid}/logs
+cd pred.${taxid}/; condor_submit pred.1.sub
+
+
+# check homology detection result
+taxid=4577
+
+# Run the script in background
+vim concat.sh
+#!/bin/bash
+taxid=4577
+cd pred.${taxid}/
+echo "Concating started at: $(date)"
+head -1 out_1_1_1.txt > pred.${taxid}.out.tsv
+find . -maxdepth 1 -name 'out_*.txt' -exec awk 'FNR > 1' {} + >> pred.${taxid}.out.tsv
+echo "DONE Concating. Line number: $(wc -l < pred.${taxid}.out.tsv)"
+echo "Concating ended at: $(date)"
+
+echo "Checking started at: $(date)"
+awk -F'\t' 'NF != 4 {count++} END {print "Bad rows:", count+0}' pred.${taxid}.out.tsv
+echo "Checking ended at: $(date)"
+# END OF SCRIPT
+
+cd 
+nohup ./concat.sh > concat.out 2> concat.err &
+
+# pred.${taxid}.out.tsv
