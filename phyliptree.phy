@@ -1,0 +1,47 @@
+(
+'Methanocaldococcus jannaschii DSM 2661':4,
+(
+'Sporothrix schenckii ATCC 58251':4,
+'Saccharomyces cerevisiae S288C':4,
+'Candida albicans SC5314':4,
+(
+(
+'Paracoccidioides lutzii Pb01':4,
+'Histoplasma capsulatum G186AR':4
+)Ajellomycetaceae:4,
+(
+'Fonsecaea pedrosoi CBS 271.37':4,
+'Cladophialophora carrionii':4
+)Herpotrichiellaceae:4
+)Eurotiomycetes:4
+)Ascomycota:4,
+(
+'Streptococcus pneumoniae R6':4,
+(
+'Nocardia brasiliensis ATCC 700358':4,
+'Mycobacterium tuberculosis H37Rv':4
+)Mycobacteriales:4
+)Bacillati:4,
+(
+(
+'Campylobacter jejuni subsp. jejuni NCTC 11168 = ATCC 700819':4,
+'Helicobacter pylori 26695':4
+)Campylobacterales:4,
+(
+'Neisseria gonorrhoeae FA 1090':4,
+(
+'Pseudomonas aeruginosa PAO1':4,
+(
+'Klebsiella pneumoniae subsp. pneumoniae HS11286':4,
+'Shigella dysenteriae Sd197':4,
+'Salmonella enterica subsp. enterica serovar Typhimurium str. LT2':4,
+'Escherichia coli K-12':4
+)Enterobacteriaceae:4,
+'Haemophilus influenzae Rd KW20':4
+)Gammaproteobacteria:4
+)Pseudomonadota:4
+)Pseudomonadati:4,
+'Dictyostelium discoideum':4,
+'Plasmodium falciparum 3D7':4,
+'Leishmania infantum':4
+)root;

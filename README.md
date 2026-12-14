@@ -12,6 +12,11 @@ This study develops a homology detection method based on protein structure simil
     - Related results: Figure 1
 
 
+- Train the model for homology detection
+    - Note/Script: [FigGLM_v1.R](FigGLM_v1.R)
+    - Related results: Figure 1 & S4, Table S1 & S2
+
+
 - Examples of high-scoring FPs and low-scoring FNs
     - Folder: [FPs_FNs](FPs_FNs/)
     - Related results: Figure S1 & S2
@@ -25,3 +30,14 @@ This study develops a homology detection method based on protein structure simil
 - Detect homologous domains in proteomes
     - Folder: [Detect_homolog_TED](Detect_homolog_TED/)
     - Related results: Figures 2 & 3
+
+
+- Analyze domain redundancy in TED proteomes
+    - Note/Script: [AnalyzeMultiple_v16.R](AnalyzeMultiple_v16.R)
+    - Input files: 
+        - [cath-b-newest-names.txt](cath-b-newest-names.txt): CATH group ID to functional annotation
+        - [phyliptree.phy](phyliptree.phy): taxa tree from NCBI
+        - [proteomes_v3.txt](proteomes_v3.txt): list of proteomes from TED used in this analysis
+    - Result plots:
+        - [TaxaPlots](TaxaPlots/): Distributions of homologs in multiple proteomes
+    - Related results: Figures 2, 3, 4, S3
