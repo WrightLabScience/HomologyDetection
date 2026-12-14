@@ -1,0 +1,138 @@
+Analysis_training.txt
+
+Shu-Ting Cho <shutingcho@pitt.edu>
+
+# Fig1. Generate training data for homology detection
+
+## Homology information downloaded from CATH database
+## run USalign and parse statistics => training data
+
+# CATH: https://www.cathdb.info/wiki/doku/?id=data:index
+# Non-redundant data sets
+ftp://orengoftp.biochem.ucl.ac.uk/cath/releases/latest-release/non-redundant-data-sets/
+# cath-dataset-nonredundant-S[20|40].pdb.tgz	(A gzipped tar file containing) the PDB files of the domains in the data set
+
+# download cath-dataset-nonredundant-S40.pdb.tgz
+# get directory for pdbs: dompdb/
+
+# list of inter- and intra-homolog domains
+inter_pairs_v3.csv # non-homolog, should be classified as 0
+intra_pairs_v3.csv # homolog, should be classified as 1
+
+
+
+################################# run US-align on OSG (training data run 1) #################################
+
+############# OSGWrapper.sh #############
+mkdir -p train.1/
+vim train.1/OSGWrapper.sh
+#!/bin/bash
+start_time=$(date +%s)
+echo "# Job start: $(date)"
+
+# set par
+csv_file=${1}
+
+# prepare files
+chmod +x USalign
+# extract tar
+tar -xzf cath-dataset-nonredundant-S40.pdb.tgz
+
+# run USalign: loop through cells in the block
+echo "# Processing ${csv_file}..."
+cd dompdb
+while IFS=',' read -r pair_i domA domB; do
+	../USalign "${domA}" "${domB}" -mol prot > ../outfmt0_${domA}_${domB}.txt
+done < ../${csv_file}
+cd ../
+
+# parse result
+python3 ./parse_outfmt0.5.py > out_${csv_file%.csv}.txt
+
+# rm files
+rm -r dompdb cath-dataset-nonredundant-S40.pdb.tgz USalign parse_outfmt0.5.py outfmt0_*.txt
+
+end_time=$(date +%s)
+elapsed=$((end_time - start_time))
+elapsed_min=$(echo "scale=2; $elapsed / 60" | bc)
+echo "# Elapsed time: ${elapsed_min} mins"
+
+# check result
+if [ -f out_${csv_file%.csv}.txt ]
+then
+	echo "Output exists"
+	exit 0
+else
+	echo "Output does not exist"
+	exit 1
+fi
+########### END OF SCRIPT ###########
+
+
+############# OSG Submit #############
+mkdir -p train.1/logs
+vim train.1/train.1.sub
+universe = vanilla
+executable = OSGWrapper.sh
+arguments = $(csv_file)
+
+output        = logs/job.$(Cluster).$(csv_file).out
+error         = logs/job.$(Cluster).$(csv_file).error
+log           = logs/job.$(Cluster).$(csv_file).log
+
+requirements = Arch == "X86_64" && HAS_SINGULARITY == True && OSG_HOST_KERNEL_VERSION >= 31000 && SINGULARITY_CAN_USE_SIF == False
+request_cpus = 1
+request_memory = 1GB
+request_disk = 5GB
+
+#+SingularityImage = "/cvmfs/singularity.opensciencegrid.org/npcooley/synextend:slim.1.20.0"
++SingularityImage = "/cvmfs/singularity.opensciencegrid.org/htc/rocky:9"
++JobDurationCategory = "Medium"
+
+# IF using a docker container, only send the RScript and any associated data files
+transfer_input_files = USalign,\
+					   parse_outfmt0.5.py,\
+					   cath-dataset-nonredundant-S40.pdb.tgz,\
+					   $(csv_file)
+
+queue csv_file from (
+	inter_pairs_v3.csv
+	intra_pairs_v3.csv
+)
+########### END OF SCRIPT ###########
+# submit jobs
+cd train.1/; condor_submit train.1.sub
+
+
+# check results
+cd train.1/; du -csh *.txt
+1.2M	out_inter_pairs_v3.txt
+1.2M	out_intra_pairs_v3.txt
+2.3M	total
+
+head *.txt
+==> out_inter_pairs_v3.txt <==
+PDBchain1	PDBchain2	TM1	TM2	RMSD	L1	L2	Lwali	Lali	Lall	n_ident_wali	n_ident_ali	score_walpval_wali	bg_mean_wali	bg_std_wali	zscore_wali	score_ali	pval_ali	bg_mean_ali	bg_std_ali	zscore_ali
+1a0aA00	1vx2d00	0.28135	0.30809	3.10	63	52	25	31	84	1	3	-5.3760	0.765	-15.5408	14.2516	0.7132	2.9890	0.942	-19.6974	14.2453	1.5926
+1a0hA02	1jeyA03	0.29809	0.31339	4.10	70	63	30	42	91	1	1	-32.7745	0.442	-30.3448	14.7054	-0.1652	-51.4518	0.323	-44.2021	17.1006	-0.4239
+1a0hA02	1tocR02	0.19339	0.21224	4.06	70	58	19	27	101	1	1	-3.5402	0.856	-17.1705	12.9204	1.0549	-16.0899	0.712	-24.6145	15.0010	0.5683
+1a0hA02	5an9H00	0.18687	0.21037	3.75	70	52	23	26	96	1	1	-22.4504	0.561	-23.7066	13.0540	0.0962	-28.9733	0.528	-29.2799	13.5225	0.0227
+1a1aB00	1k8kA01	0.33678	0.28971	4.41	102	132	52	67	167	9	11	-1.5856	0.994	-55.4530	19.4534	2.7690	-3.0006	0.998	-69.8709	21.2325	3.1494
+1a1tA00	1tocR01	0.27210	0.28020	2.84	55	52	23	25	82	2	2	6.4488	0.907	-12.1245	13.6652	1.3592	-0.9638	0.850	-15.2523	14.1128	1.0124
+1a1wA00	2r31A02	0.42067	0.27280	4.65	83	170	51	75	178	7	8	-18.3480	0.913	-46.4760	20.1471	1.3961	-44.4493	0.885	-74.1933	24.2610	1.2260
+1a2pA00	5a2eA03	0.26436	0.26919	4.93	108	105	36	52	161	0	1	-28.8302	0.651	-34.1072	15.6570	0.3370	-47.8011	0.560	-50.3052	18.7966	0.1332
+1a2vA03	4g56A03	0.13875	0.28259	5.66	438	168	48	86	520	5	7	-38.5023	0.719	-48.4456	18.4147	0.5400	-87.1223	0.622	-94.2038	24.2008	0.2926
+
+==> out_intra_pairs_v3.txt <==
+PDBchain1	PDBchain2	TM1	TM2	RMSD	L1	L2	Lwali	Lali	Lall	n_ident_wali	n_ident_ali	score_walpval_wali	bg_mean_wali	bg_std_wali	zscore_wali	score_ali	pval_ali	bg_mean_ali	bg_std_ali	zscore_ali
+12asA00	3od1A01	0.54127	0.56691	3.81	327	310	180	218	419	20	23	-51.5891	1.000	-180.5214	34.7012	3.7155	-83.8069	1.000	-218.4111	39.5187	3.4061
+19hcA02	3caoA00	0.43290	0.54915	2.71	137	102	69	75	164	22	23	148.4566	1.000	-53.8678	23.1052	8.7567	151.8896	1.000	-60.3706	24.5990	8.6288
+1a02J00	1gd2F00	0.89953	0.75011	0.82	52	64	52	52	64	19	19	98.1108	1.000	-8.6590	18.3285	5.8253	98.1108	1.000	-9.4605	18.6775	5.7594
+1a0aA00	1an2A00	0.62475	0.49420	2.33	63	86	50	54	95	13	13	102.0492	1.000	-24.3039	17.2047	7.3441	96.1095	1.000	-25.2408	18.5420	6.5446
+1a0gA02	6h65A02	0.92377	0.89183	1.33	159	165	155	156	168	39	39	170.7994	1.000	-146.9734	33.0107	9.6264	169.4807	1.000	-146.7354	32.9266	9.6037
+1a0hA01	2dohX00	0.67970	0.39458	2.82	89	165	64	78	176	26	30	205.7523	1.000	-57.4239	21.4382	12.2761	239.1917	1.000	-66.4763	24.1963	12.6328
+1a0iA03	1vs0A02	0.53160	0.67859	3.16	148	109	89	103	154	12	13	-2.6866	1.000	-91.3810	24.8860	3.5640	-12.1425	0.999	-105.9385	26.4896	3.5409
+1a0rB00	4cc9A00	0.68864	0.75032	3.19	339	307	262	279	367	40	40	186.3767	1.000	-254.7165	42.7210	10.3250	158.6821	1.000	-272.8732	46.0749	9.3664
+1a1aB00	1y1uA04	0.62029	0.70828	2.50	102	87	71	78	111	17	18	72.1550	1.000	-75.5542	22.6107	6.5327	69.5261	1.000	-82.4430	23.3796	6.5001
+
+# These are the features used for training our homology detection model
