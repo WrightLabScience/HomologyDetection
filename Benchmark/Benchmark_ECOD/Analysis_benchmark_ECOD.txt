@@ -1,0 +1,1303 @@
+Analysis_benchmark_ECOD.txt
+
+Shu-Ting Cho <shutingcho@pitt.edu>
+
+# Fig1. ROC curves for ECOD benchmark 
+
+# building test set from ECOD protein domain database
+## ECOD Protein domains are grouped into five levels:
+# (A) architecture
+# (X) possible homology
+# (H) homology
+# (T) topology
+# (F) family
+
+# Negatives (inter homolog): Different X group
+# Positives (intra homolog): Same H group
+
+## download grouped domain data from ECOD
+# Clustering Representatives (per F-group)
+# F40 (40% similarity clustering) - 464,955 representatives
+
+## files downloaded
+# ECOD v294.1F40 domains
+# ECOD v294.1F40 names
+# ECOD v294.1F40 FASTA sequences
+# ECOD v294.1F40 PDB structures (13GB)
+
+## URLs used to download data:
+# http://prodata.swmed.edu/ecod/af2_pdb/distribution
+# ECOD AF2/PDB domain data files, v294.1 - 03242026
+# Complete Dataset (both experimental structures and predicted models)
+# http://prodata.swmed.edu/ecod/distributions/ecod.v294.1.domains.txt
+# original PDB-only ECOD (experimental only) - version 20240325 (develop291)
+# http://prodata.swmed.edu/ecod/distributions/ecod.latest.domains.txt
+# F40 representative domains: ecod.latest.F40.domains.txt
+# http://prodata.swmed.edu/ecod/distributions/ecod.latest.F40.domains.txt
+# http://prodata.swmed.edu/ecod/distributions/ecod.latest.F40.pdb.tar.gz
+# individual pdb download
+# http://prodata.swmed.edu/ecod/complete/structure?id=e1zxqA2
+# http://prodata.swmed.edu/ecod/complete/structure?uid=1117804
+
+
+# check downloaded files
+wc -l *.txt
+ 1083026 ecod.develop291.domains.txt
+ 2945505 ecod.latest.domains.txt
+  457569 ecod.latest.F40.domains.txt
+ 2720210 ecod.v294.1.domains.txt
+
+head ecod.latest.F40.domains.txt
+# # ECOD Domain List (F40 Representatives)
+# # Version: v295
+# # Generated: 2026-06-25 00:37:01
+# #
+# uid	ecod_domain_id	manual_rep	f_id	pdb	chain	pdb_range	seqid_range	architecture_name	x_name	h_name	t_name	f_name	assembly_id	domain_id_short	range_count	arch_manual	x_manual	h_manual	t_manual	f_manual	valid_structure	ligand_binding	ligand_comp_ids	ligand_pdbnum
+# 1	e1hvcA1	False	1.1.1.3	1hvc	A	A:1-203		beta barrels	cradle loop barrel	RIFT-related	acid protease	RVP			1	False	False	False	False	False	True	True	A79	A:800
+# 2	e4fivA1	True	1.1.1.3	4fiv	A	A:1-113		beta barrels	cradle loop barrel	RIFT-related	acid protease	RVP			1	False	False	False	False	True	True	True	LP1	A:201
+# 3	e2rspA1	True	1.1.1.3	2rsp	A	A:1-124		beta barrels	cradle loop barrel	RIFT-related	acid protease	RVP			1	False	False	False	False	True	True	False	NO_LIGANDS_4A	
+# 4	e2fmbA1	True	1.1.1.3	2fmb	A	A:1-104		beta barrels	cradle loop barrel	RIFT-related	acid protease	RVP			1	False	False	False	False	True	True	True	LP1	A:201
+# 17	e2pmaA1	True	1.1.1.5	2pma	A	A:4-144		beta barrels	cradle loop barrel	RIFT-related	acid protease	Zn_protease			1	False	False	False	False	True	True	True	ACT,FMT	A:203,A:204,A:205,A:302,A:303,A:304,A:305,B:202,B:301
+
+# 1)ECOD domain description file
+
+# Thils file contains a single entry for each domain in ECOD
+
+# Column 1: ECOD uid - internal domain unique identifier
+# Column 2: ECOD domain id - domain identifier
+# Column 3: ECOD representative status - manual (curated) or automated nonrep
+# Column 4: ECOD hierachy identifier - [X-group].[H-group].[T-group].[F-group]
+# Column 5: PDB identifier
+# Column 6: Chain identifier (note: case-sensitive)
+# Column 7: PDB residue number range
+# Column 8: seq_id number range (based on internal PDB indices)
+# Column 9: UniProt accession (if available, based on available PDB/SIFTS mapping at time of release)
+# Column 10: Architecture name
+# Column 11: X-group name
+# Column 12: H-group name
+# Column 13: T-group name
+# Column 14: F-group name (F_UNCLASSIFIED denotes that domain has not been assigned to an F-group)
+# Column 15: Domain assembly status (if domain is member of assembly, partners' ecod domain ids listed)
+# Column 16: Comma-separated value list of non-polymer entities within 4 A of at least one residue of domain
+
+
+unzip ecod.latest.F40.pdb.tar.gz
+cd ecod_structures ; ls -1 | wc -l
+  374568
+
+tar -tzf ecod.latest.F40.pdb.tar.gz > f40_archive_contents.txt
+f40_files <- readLines("f40_archive_contents.txt")
+length(f40_files)
+# [1] 464152
+f40_ids <- basename(f40_files)
+f40_ids <- sub("\\.pdb$", "", f40_ids)
+
+
+# prepare list of grouped domains
+set.seed(123)
+
+ecod.0 <- read.table("ecod.latest.F40.domains.txt", header = TRUE, comment.char = "#", sep = "\t", stringsAsFactors = FALSE, quote = "", fill = TRUE)
+
+ecod.0$uid_9d <- sprintf("%09d", as.numeric(ecod.0$uid))
+
+## get X and H group IDs
+ecod.0$x_id <- gsub("^([0-9]+)\\..*", "\\1", ecod.0$f_id)
+ecod.0$h_id <- gsub("^([0-9]+\\.[0-9]+)\\..*", "\\1", ecod.0$f_id)
+
+## filtering: keep manual curated
+ecod.0$is_pdb_code <- grepl("^[0-9][a-zA-Z0-9]{3}$", ecod.0$pdb)
+table(ecod.0$is_pdb_code)
+#  FALSE   TRUE 
+# 411869  45695 
+dim(ecod.0)
+# [1] 457564     29
+ecod.1 <- ecod.0[ecod.0$manual_rep == "True" & ecod.0$is_pdb_code, ]
+rownames(ecod.1) <- NULL
+dim(ecod.1)
+# [1] 9901   29 # too few
+ecod.2 <- ecod.0[ecod.0$manual_rep == "True", ]
+rownames(ecod.2) <- NULL
+dim(ecod.2)
+# [1] 26185    29
+ecod.2 <- ecod.2[ecod.2$uid_9d %in% f40_ids, ]
+rownames(ecod.2) <- NULL
+dim(ecod.2)
+# [1] 25658    29
+
+
+#### intra homolog (positives): Same H-groups (h_id) ####
+length(unique(ecod.2$h_id))
+# [1] 2835
+
+ecod.2.temp <- ecod.2
+df_ecod_intra_pairs.1 <- data.frame(uid1 = character(0), uid2 = character(0))
+i <- 0
+n_target <- 5000
+pb <- txtProgressBar(max = n_target, style = 3)
+while (i < n_target) {
+    h_id_h <- sample(unique(ecod.2.temp$h_id), 1)
+    pool <- ecod.2.temp[ecod.2.temp$h_id==h_id_h,]
+    if (nrow(pool) > 1) {
+        pair_h <- pool[sample(seq_len(nrow(pool)), 2),]
+		uids <- pair_h$uid_9d
+		df_ecod_intra_pairs.1 <- rbind(
+			df_ecod_intra_pairs.1,
+			data.frame(uid1 = uids[1], uid2 = uids[2])
+		)
+		ecod.2.temp <- ecod.2.temp[! ecod.2.temp$uid %in% pair_h$uid,]
+		i = i + 1
+		setTxtProgressBar(pb, i)
+    }
+}
+length(unique(c(df_ecod_intra_pairs.1$uid1, df_ecod_intra_pairs.1$uid2)))
+# [1] 10000
+
+
+#### inter homolog (negatives): diff X-groups (x_id) ####
+length(unique(ecod.2$x_id))
+# [1] 1880
+
+ecod.2.temp <- ecod.2
+df_ecod_inter_pairs.1 <- data.frame(uid1 = character(0), uid2 = character(0))
+i <- 0
+n_target <- 5000
+pb <- txtProgressBar(max = n_target, style = 3)
+while (i < n_target) {
+    x_ids_h <- sample(unique(ecod.2.temp$x_id), 2)
+    uids <- c()
+    for (x_id_h in x_ids_h) {
+        pool <- ecod.2.temp[ecod.2.temp$x_id==x_id_h,]
+        if (nrow(pool) > 0) {
+            uids <- c(uids, pool[sample(seq_len(nrow(pool)), 1), 'uid_9d'])
+        }
+    }
+    if (length(uids)==2L) {
+        df_ecod_inter_pairs.1 <- rbind(
+            df_ecod_inter_pairs.1,
+            data.frame(uid1 = uids[1], uid2 = uids[2])
+        )
+        ecod.2.temp <- ecod.2.temp[! ecod.2.temp$uid_9d %in% uids,]
+        i = i + 1
+        setTxtProgressBar(pb, i)
+    }
+}
+length(unique(c(df_ecod_inter_pairs.1$uid1,df_ecod_inter_pairs.1$uid2)))
+# [1] 10000
+length(unique(ecod.2[ecod.2$uid_9d %in% c(df_ecod_inter_pairs.1$uid1, df_ecod_inter_pairs.1$uid2),'x_id']))
+# [1] 1880
+
+# write list of test set as csv files
+write.table(df_ecod_intra_pairs.1, "df_ecod_intra_pairs.1.csv", sep = ",", quote = FALSE, row.names = FALSE, col.names = FALSE)
+write.table(df_ecod_inter_pairs.1, "df_ecod_inter_pairs.1.csv", sep = ",", quote = FALSE, row.names = FALSE, col.names = FALSE)
+
+
+# copy pdb files to working dir
+uids_needed <- unique(c(df_ecod_intra_pairs.1$uid1, df_ecod_intra_pairs.1$uid2, df_ecod_inter_pairs.1$uid1, df_ecod_inter_pairs.1$uid2))
+length(uids_needed)
+# [1] 13548
+
+tar_path <- "ecod.latest.F40.pdb.tar.gz"
+out_dir  <- "ECOD_testset"
+dir.create(out_dir, showWarnings = FALSE)
+
+archive_contents <- untar(tar_path, list = TRUE)
+length(archive_contents)
+# [1] 464152
+
+archive_basenames <- sub("\\.pdb$|\\.ent$", "", basename(archive_contents))
+match_idx <- match(uids_needed, archive_basenames)
+files_to_extract <- archive_contents[match_idx]
+untar(tar_path, files = files_to_extract, exdir = out_dir)
+
+cd ./ECOD_testset; mv ecod_structures/* ./; rmdir ecod_structures
+ls -1 | wc -l
+    13548
+
+
+### USalign
+# set par
+csv_file=df_ecod_intra_pairs.1.csv
+mkdir -p ./ECOD_intra_USalign/log
+# run USalign
+cd ./ECOD_testset
+while IFS=',' read -r domA domB; do
+	./USalign "${domA}.pdb" "${domB}.pdb" -mol prot > ./ECOD_intra_USalign/outfmt0_${domA}_${domB}.txt 2> ./ECOD_intra_USalign/log/log_${domA}_${domB}.txt
+done < ../${csv_file}
+# check result
+cd ./ECOD_intra_USalign/; grep -L "RMSD" *.txt
+outfmt0_002478050_001807430.txt
+outfmt0_002899802_003308126.txt
+outfmt0_003970343_002771238.txt
+outfmt0_004865055_004080139.txt
+# some failed
+cd ./ECOD_intra_USalign/log; find . -type f -size 0 -delete
+grep ' ' *
+log_002478050_001807430.txt:Warning! Cannot parse file: 002478050.pdb. Chain number 0.
+log_002899802_003308126.txt:Warning! Cannot parse file: 002899802.pdb. Chain number 0.
+log_003688460_004888418.txt:Warning! Duplicated residue  520 
+log_003970343_002771238.txt:Warning! Cannot parse file: 002771238.pdb. Chain number 0.
+log_004865055_004080139.txt:Sequence is too short <3!: 004865055.pdb
+log_004890644_003325701.txt:Warning! Duplicated residue  318 
+
+
+# check PDB formats
+check_PDB_format <- function(dir="ECOD_testset/", id) {
+	path <- paste0(dir, id, '.pdb')
+	# 1. File exists
+	if (!file.exists(path)) {
+		cat('file not exist:', id, '\n')
+		return(TRUE)
+	}
+	lines <- readLines(path, warn = FALSE)
+	ca_lines <- lines[grepl("^ATOM", lines) & grepl("\\sCA\\s", lines)]
+
+	# 2. File has ATOM (CA) records
+	if (length(ca_lines) == 0L) {
+		cat('no ATOM:', id, '\n')
+		return(TRUE)
+	}
+
+	## chain (col 22) + resSeq (cols 23-26) + iCode (col 27) identifies a residue
+	resid_key <- substr(ca_lines, 22, 27)
+	n_unique  <- length(unique(resid_key))
+
+	# 3. Longer than 3 residues
+	if (n_unique < 3) {
+		cat('too short:', id, '\n')
+		return(TRUE)
+	}
+
+	FALSE
+}
+
+uids <- uids_needed
+uids_failed <- c()
+for (uid_h in uids) {
+	if (check_PDB_format("ECOD_testset/", uid_h)) {
+		uids_failed <- c(uids_failed, uid_h)
+	}
+}
+# too short: 004865055 
+# no ATOM: 002478050 
+# no ATOM: 002899802 
+# no ATOM: 002771238 
+# no ATOM: 002557461 
+
+
+#### intra homolog (positives): Same H-groups (h_id) ####
+length(unique(ecod.2$h_id))
+# [1] 2835
+
+ecod.2.temp <- ecod.2[!ecod.2$uid_9d %in% c(df_ecod_intra_pairs.1$uid1, df_ecod_intra_pairs.1$uid2),]
+for (uid_h in uids_failed) {
+	row_idx <- which(df_ecod_intra_pairs.1 == uid_h, arr.ind = TRUE)[, 'row']
+	print(row_idx)
+	if (length(row_idx) == 1L) {
+		replaced <- FALSE
+		while (!replaced) {
+			h_id_h <- sample(unique(ecod.2.temp$h_id), 1)
+			pool <- ecod.2.temp[ecod.2.temp$h_id==h_id_h,]
+			if (nrow(pool) > 1) {
+				pair_h <- pool[sample(seq_len(nrow(pool)), 2),]
+				uids <- pair_h$uid_9d
+				df_ecod_intra_pairs.1[row_idx, ] <- uids
+				ecod.2.temp <- ecod.2.temp[! ecod.2.temp$uid %in% pair_h$uid,]
+				replaced <- TRUE
+			}
+		}
+		cat('fixed:', uid_h, '\n')
+	}
+}
+
+#### inter homolog (negatives): diff X-groups (x_id) ####
+length(unique(ecod.2$x_id))
+# [1] 1880
+
+ecod.2.temp <- ecod.2[!ecod.2$uid_9d %in% c(df_ecod_inter_pairs.1$uid1, df_ecod_inter_pairs.1$uid2),]
+for (uid_h in uids_failed) {
+	row_idx <- which(df_ecod_inter_pairs.1 == uid_h, arr.ind = TRUE)[, 'row']
+	print(row_idx)
+	if (length(row_idx) == 1L) {
+		replaced <- FALSE
+		while (!replaced) {
+			x_ids_h <- sample(unique(ecod.2.temp$x_id), 2)
+			uids <- c()
+			for (x_id_h in x_ids_h) {
+				pool <- ecod.2.temp[ecod.2.temp$x_id==x_id_h,]
+				if (nrow(pool) > 0) {
+					uids <- c(uids, pool[sample(seq_len(nrow(pool)), 1), 'uid_9d'])
+				}
+			}
+			if (length(uids)==2L) {
+				df_ecod_inter_pairs.1[row_idx, ] <- uids
+				ecod.2.temp <- ecod.2.temp[! ecod.2.temp$uid_9d %in% uids,]
+				replaced <- TRUE
+			}
+		}
+		cat('fixed:', uid_h, '\n')
+	}
+}
+
+write.table(df_ecod_intra_pairs.1, "df_ecod_intra_pairs.1.csv", sep = ",", quote = FALSE, row.names = FALSE, col.names = FALSE)
+write.table(df_ecod_inter_pairs.1, "df_ecod_inter_pairs.1.csv", sep = ",", quote = FALSE, row.names = FALSE, col.names = FALSE)
+
+
+new_pairs <- df_ecod_intra_pairs.1[c(1999, 2927, 4331, 2546), ]
+uids_needed.2 <- c(new_pairs$uid1, new_pairs$uid2)
+new_pairs <- df_ecod_inter_pairs.1[c(3588, 504), ]
+uids_needed.2 <- c(uids_needed.2, new_pairs$uid1, new_pairs$uid2)
+files_to_extract <- paste0('ecod_structures/', uids_needed.2, '.pdb')
+tar_path <- "ecod.latest.F40.pdb.tar.gz"
+out_dir  <- "ECOD_testset"
+untar(tar_path, files = files_to_extract, exdir = out_dir)
+
+uids <- uids_needed.2
+uids_failed <- c()
+for (uid_h in uids) {
+	if (check_PDB_format("ECOD_testset/ecod_structures/", uid_h)) {
+		uids_failed <- c(uids_failed, uid_h)
+	}
+}
+
+
+### rerun USalign
+cd ./ECOD_testset; mv ecod_structures/* ./
+
+# set par
+csv_file=df_ecod_intra_pairs.1.csv
+mkdir -p ./ECOD_intra_USalign/log
+# run USalign
+cd ./ECOD_testset
+while IFS=',' read -r domA domB; do
+	./USalign "${domA}.pdb" "${domB}.pdb" -mol prot > ./ECOD_intra_USalign/outfmt0_${domA}_${domB}.txt 2> ./ECOD_intra_USalign/log/log_${domA}_${domB}.txt
+done < ../${csv_file}
+# check result
+cd ./ECOD_intra_USalign/; grep -L "RMSD" *.txt
+# check logs
+cd ./ECOD_intra_USalign/log; find . -type f -size 0 -delete; grep ' ' *
+# log_003688460_004888418.txt:Warning! Duplicated residue  520 
+# log_004890644_003325701.txt:Warning! Duplicated residue  318 
+rm -r ./ECOD_intra_USalign/log
+
+# parse result
+cd ./ECOD_intra_USalign/;ls -1 | wc -l                   
+    5000
+python3 ./parse_outfmt0.9.py > ./ECOD_intra_pairs_pred.txt
+wc -l ./ECOD_intra_pairs_pred.txt
+    5001 ./ECOD_intra_pairs_pred.txt
+
+
+csv_file=df_ecod_inter_pairs.1.csv
+mkdir -p ./ECOD_inter_USalign/log
+# run USalign
+cd ./ECOD_testset
+while IFS=',' read -r domA domB; do
+	./USalign "${domA}.pdb" "${domB}.pdb" -mol prot > ./ECOD_inter_USalign/outfmt0_${domA}_${domB}.txt 2> ./ECOD_inter_USalign/log/log_${domA}_${domB}.txt
+done < ../${csv_file}
+# check result
+cd ./ECOD_inter_USalign/; grep -L "RMSD" *.txt
+# check logs
+cd ./ECOD_inter_USalign/log; find . -type f -size 0 -delete; grep ' ' *
+rm -r ./ECOD_inter_USalign/log
+
+# parse result
+cd ./ECOD_inter_USalign/;ls -1 | wc -l
+    5000
+python3 ./parse_outfmt0.9.py > ./ECOD_inter_pairs_pred.txt
+wc -l ./ECOD_inter_pairs_pred.txt
+    5001 ./ECOD_inter_pairs_pred.txt
+
+
+df_ECOD_intra_pred <- read.table("ECOD_intra_pairs_pred.txt", header = TRUE, comment.char = "#", sep = "\t", quote = "", colClasses = c("character", "character", rep(NA, 43)))
+df_ECOD_inter_pred <- read.table("ECOD_inter_pairs_pred.txt", header = TRUE, comment.char = "#", sep = "\t", quote = "", colClasses = c("character", "character", rep(NA, 43)))
+
+
+
+df_ECOD_intra_pred <- df_ECOD_intra_pred[order(df_ECOD_intra_pred$pred, decreasing=FALSE),]
+df_ECOD_inter_pred <- df_ECOD_inter_pred[order(df_ECOD_inter_pred$pred, decreasing=TRUE),]
+
+# check low scoring intra pairs
+head(df_ECOD_intra_pred[,c("PDBS", "PDBL", "TMmin", "localpid", "pred", "prob")], n=10)
+#           PDBS      PDBL   TMmin  localpid       pred     prob
+# 1516 001837530 001434128 0.14233  0.000000 -11.054188 0.000016
+# 3065 003549309 003475221 0.07803 11.428571 -10.463111 0.000029
+# 3529 003740829 003392352 0.08187  6.122449  -9.848546 0.000053
+# 4607 004773089 004299717 0.13850  2.325581  -9.771857 0.000057
+# 1527 001839975 003415714 0.17621  0.000000  -9.731674 0.000059
+# 1107 000002253 001124190 0.13474  7.692308  -9.317225 0.000090
+# 2794 003542425 003434709 0.12731  0.000000  -9.162367 0.000105
+# 1339 001518891 003689552 0.32588  1.886792  -9.065616 0.000116
+# 3364 003663924 001694865 0.18824  7.812500  -9.056839 0.000117
+# 3083 001291967 003559532 0.16176  9.090909  -8.925288 0.000133
+
+ecod.2[ecod.2$uid_9d %in% c('001839975','003415714'), 'f_id']
+# [1] "79.1.1.3"  "79.1.1.23"
+
+# check multiple chains
+for f in ECOD_testset/*.pdb; do
+    n_chains=$(grep "^ATOM" "$f" | awk '{print substr($0,22,1)}' | sort -u | wc -l)
+    if [[ "$n_chains" -gt 1 ]]; then
+        chains=$(grep "^ATOM" "$f" | awk '{print substr($0,22,1)}' | sort -u | tr '\n' ',')
+        echo -e "$(basename $f)\t$n_chains\t$chains"
+    fi
+done > multichain_domains.txt
+wc -l multichain_domains.txt
+cat multichain_domains.txt
+#        0 multichain_domains.txt
+
+
+
+#### test tool: BLASTp ####
+wc -l ecod.latest.F40.domains.txt
+  457569 ecod.latest.F40.domains.txt
+grep -c '>' ecod.latest.F40.fasta.txt
+49579 # number doesnot match
+grep -c '>' ecod.latest.fasta.txt
+1007532
+
+# get fasta files
+library(Biostrings)
+ECOD_fa <- readAAStringSet('ecod.latest.fasta.txt')
+# AAStringSet object of length 1007532:
+#           width seq                                          names               
+#       [1]   372 AVVKVPLKKFKSIRETMKEKG...RSYYSVYDLGNNRVGFATAA 000000011|e1htr.1...
+#       [2]   350 AVVKVPLKKFKSIRETMKEKG...RSYYSVYDLGNNRVGFATAA 000020647|e1avf.1...
+#       [3]   349 AVVKVPLKKFKSIRETMKEKG...RSYYSVYDLGNNRVGFATAA 000020649|e1avf.2...
+#       [4]   370 LVKVPLVRKKSLRQNLIKDGK...RQYYTVFDRANNKVGLAPVA 000020650|e3psgA1...
+#       [5]   370 LVKVPLVRKKSLRQNLIKDGK...RQYYTVFDRANNKVGLAPVA 000020659|e2psgA1...
+#       ...   ... ...
+# [1007528]   120 PQDMPPPGGYEAVQYKRNLPS...NSDRYVRPTFAVTPSKPAQE 003017498|e7zmbW1...
+# [1007529]    99 RGLFRPRPLLAGAAVLMLYGW...NSDRYVRPTFAVTPSKPAQE 003017510|e7zmeW1...
+# [1007530]   120 PQDMPPPGGYEAVQYKRNLPS...NSDRYVRPTFAVTPSKPAQE 003017530|e7zmgW1...
+# [1007531]    99 RGLFRPRPLLAGAAVLMLYGW...NSDRYVRPTFAVTPSKPAQE 003017542|e7zmhW1...
+# [1007532]    35 GETIFMYMFLAGLGLLVIVGLHQLLESRKRKRPIQ          002982962|e8b6lE2...
+
+names(ECOD_fa) <- gsub('^([0-9]+)\\|.*', '\\1', names(ECOD_fa))
+head(names(ECOD_fa))
+# [1] "000000011" "001144169" "001088759" "001088760" "001088761" "001088763"
+
+
+# for PDBs w/o fasta, extract seqs from USalign output
+extract_seq_from_usalign <- function(pdb_id, search_dirs) {
+  candidates <- unlist(lapply(search_dirs, function(d) {
+    list.files(d, pattern = paste0("outfmt0_.*", pdb_id, ".*\\.txt$"), full.names = TRUE)
+  }))
+  if (length(candidates) == 0) return(NA_character_)
+
+  extracted <- c()
+  for (filepath in candidates) {
+    content <- readLines(filepath, warn = FALSE)
+    name1 <- sub("^Name of Structure_1:\\s*(\\S+).*", "\\1", grep("Name of Structure_1", content, value = TRUE))
+    name2 <- sub("^Name of Structure_2:\\s*(\\S+).*", "\\1", grep("Name of Structure_2", content, value = TRUE))
+    id1 <- sub("\\.pdb.*", "", name1)
+    id2 <- sub("\\.pdb.*", "", name2)
+
+    marker_idx <- grep('denotes residue pairs', content)
+    if (length(marker_idx) == 0) next
+    seq1_line <- content[marker_idx + 1]
+    seq2_line <- content[marker_idx + 3]
+
+    if (id1 == pdb_id) extracted <- c(extracted, gsub("-", "", seq1_line))
+    else if (id2 == pdb_id) extracted <- c(extracted, gsub("-", "", seq2_line))
+  }
+
+  if (length(extracted) == 0) return(NA_character_)
+  if (length(unique(extracted)) > 1) {
+    cat("WARNING: inconsistent sequences recovered for", pdb_id, "across files!\n")
+  }
+  extracted[1]
+}
+
+dir.create("ECOD_testset_fa")
+search_dirs <- c("ECOD_intra_USalign", "ECOD_inter_USalign")
+pdb_ids <- unique(c(df_ECOD_intra_pred$PDBS, df_ECOD_intra_pred$PDBL, df_ECOD_inter_pred$PDBS, df_ECOD_inter_pred$PDBL))
+for (pdb_id in pdb_ids) {
+	seq <- ECOD_fa[names(ECOD_fa)==pdb_id]
+	if (length(seq)==1L) {
+		writeXStringSet(seq, filepath=paste0('ECOD_testset_fa/', pdb_id, '.faa'))
+	} else {
+		#cat(pdb_id, length(seq), '\n')
+		# extract seq from USalign output
+		extracted_seq <- extract_seq_from_usalign(pdb_id, search_dirs)
+		if (!is.na(extracted_seq)) {
+			writeLines(c(paste0(">", pdb_id), extracted_seq), paste0('ECOD_testset_fa/', pdb_id, '.faa'))
+			#cat("  recovered from USalign output, length =", nchar(extracted_seq), "\n")
+		} else {
+			cat("  FAILED to recover sequence for", pdb_id, "\n")
+		}
+	}
+}
+
+cd ./ECOD_testset_fa; ls -1 *.faa | wc -l
+   13546
+
+# run BLASTP w/ -max_hsps 1
+input_list=ECOD_intra_pairs_pred.txt
+out_dir=./ECOD_intra_BLASTp
+mkdir -p ${out_dir}
+cd ./ECOD_testset_fa
+n=0
+total=$(( $(wc -l < ../${input_list}) - 1 ))
+tail -n +2 ../${input_list} | cut -f1,2 | while IFS=$'\t' read -r domA domB; do
+	n=$((n+1))
+	outfile="${out_dir}/outfmt6_${domA}_${domB}.txt"
+	blastp -query "${domA}.faa" -subject "${domB}.faa" -outfmt "6 qseqid sseqid pident length mismatch gapopen qstart qend sstart send evalue bitscore qcovs qlen slen" -evalue 1000000 -max_hsps 1 -out "${outfile}"
+	if (( n % 10 == 0 )); then
+		echo "Progress: $n / $total pairs done"
+	fi
+done
+echo "Finished: $n / $total pairs processed"
+cd ./ECOD_intra_BLASTp; ls -1 outfmt6_*.txt | wc -l
+5000
+cat outfmt6_*.txt > ./ECOD_intra_BLASTp_cat.txt
+wc -l ./ECOD_intra_BLASTp_cat.txt
+    3286 ./ECOD_intra_BLASTp_cat.txt
+
+input_list=ECOD_inter_pairs_pred.txt
+out_dir=./ECOD_inter_BLASTp
+mkdir -p ${out_dir}
+cd ./ECOD_testset_fa
+n=0
+total=$(( $(wc -l < ../${input_list}) - 1 ))
+tail -n +2 ../${input_list} | cut -f1,2 | while IFS=$'\t' read -r domA domB; do
+	n=$((n+1))
+	outfile="${out_dir}/outfmt6_${domA}_${domB}.txt"
+	blastp -query "${domA}.faa" -subject "${domB}.faa" -outfmt "6 qseqid sseqid pident length mismatch gapopen qstart qend sstart send evalue bitscore qcovs qlen slen" -evalue 1000000 -max_hsps 1 -out "${outfile}"
+	if (( n % 10 == 0 )); then
+		echo "Progress: $n / $total pairs done"
+	fi
+done
+echo "Finished: $n / $total pairs processed"
+cd ./ECOD_inter_BLASTp; ls -1 outfmt6_*.txt | wc -l
+5000
+cat outfmt6_*.txt > ./ECOD_inter_BLASTp_cat.txt
+wc -l ./ECOD_inter_BLASTp_cat.txt
+    2810 ./ECOD_inter_BLASTp_cat.txt
+
+
+vim ./ECOD_intra_BLASTp_cat.txt
+vim ./ECOD_inter_BLASTp_cat.txt
+qseqidq	sseqidq	pidentq	lengthq	mismatchq	gapopenq	qstartq	qendq	sstartq	sendq	evalueq	bitscoreq	qcovsq	qlenq	slen
+
+head ./ECOD_*_BLASTp_cat.txt
+==> ./ECOD_inter_BLASTp_cat.txt <==
+qseqidq	sseqidq	pidentq	lengthq	mismatchq	gapopenq	qstartq	qendq	sstartq	sendq	evalueq	bitscoreq	qcovsq	qlenq	slen
+000000021	003909552	25.000	4	3	0	98	101	87	90	36	 9.6	3	133	213
+000000092	001291939	22.222	9	7	0	62	70	129	137	17	 9.6	12	75	150
+000000187	000002136	40.000	5	3	0	64	68	96	100	11	10.4	7	72	185
+000000277	002324037	40.000	10	5	1	13	21	39	48	33	10.4	5	183	220
+000000397	004028245	27.778	36	13	1	29	64	1	23	0.20	16.5	31	116	250
+000000405	004590724	40.000	10	6	0	44	53	19	28	3.7	11.5	11	91	145
+000000455	003842813	33.333	27	14	1	155	177	130	156	1.0	14.6	13	184	195
+000000659	000007430	39.286	28	13	2	37	63	134	158	0.025	17.7	37	73	163
+000000675	003356421	24.390	41	25	3	25	63	30	66	7.4	 9.6	62	63	85
+
+==> ./ECOD_intra_BLASTp_cat.txt <==
+qseqidq	sseqidq	pidentq	lengthq	mismatchq	gapopenq	qstartq	qendq	sstartq	sendq	evalueq	bitscoreq	qcovsq	qlenq	slen
+000000276	004603837	28.571	7	5	0	65	71	191	197	50	 9.6	4	181	215
+000000277	000000279	50.000	8	4	0	175	182	22	29	5.4	12.7	4	183	232
+000000350	000000379	100.000	2	0	0	52	53	176	177	32	 8.8	3	66	181
+000000376	003800097	30.000	30	20	1	56	85	23	51	2.9	11.2	34	87	95
+000000396	000000397	100.000	3	0	0	80	82	95	97	2.7	11.9	3	98	116
+000000404	004288334	28.571	14	10	0	32	45	160	173	2.0	13.1	14	97	220
+000000406	000000395	19.118	68	50	1	15	77	21	88	0.006	19.2	66	96	110
+000000427	003974328	28.000	25	11	1	23	40	54	78	0.74	12.3	35	52	85
+000000463	003734956	40.000	20	10	1	100	117	130	149	0.75	15.0	14	131	255
+
+
+
+#### test tool: Foldseek ####
+# deal w/ multi model PDB: keep the first model
+mkdir ./ECOD_testset.1/
+cd ./ECOD_testset/
+for f in *.pdb; do
+    n_models=$(grep -c "^MODEL" "$f")
+    if [[ "$n_models" -gt 1 ]]; then
+		awk '/^ENDMDL/{print; exit} {print}' "$f" > "./ECOD_testset.1/$f"
+	else
+		cp $f ./ECOD_testset.1/
+    fi
+done
+
+# Run Foldseek for intra pairs
+csv_file=df_ecod_intra_pairs.1.csv
+out_dir=./ECOD_intra_Foldseek.1
+tmp_dir=./foldseek_tmp
+mkdir -p ${out_dir} ${tmp_dir}
+cd ./ECOD_testset.1
+fmt="query,target,fident,alnlen,evalue,bits,alntmscore,qtmscore,ttmscore,lddt,rmsd,prob"
+n=0
+total=$(wc -l < ../${csv_file})
+while IFS=',' read -r domA domB; do
+	n=$((n+1))
+	outfile="${out_dir}/foldseek_${domA}_${domB}.txt"
+	foldseek easy-search "${domA}.pdb" "${domB}.pdb" "${outfile}" "${tmp_dir}" -e 1000000 --format-output "${fmt}" -v 1 2>> ./foldseek_run.log
+    if (( n % 100 == 0 )); then
+        echo "Progress: $n / $total pairs done"
+    fi
+done < ../${csv_file}
+rm -r ${tmp_dir}
+
+
+# Run Foldseek for inter pairs
+csv_file=df_ecod_inter_pairs.1.csv
+out_dir=./ECOD_inter_Foldseek.1
+tmp_dir=./foldseek_tmp
+mkdir -p ${out_dir} ${tmp_dir}
+cd ./ECOD_testset.1
+fmt="query,target,fident,alnlen,evalue,bits,alntmscore,qtmscore,ttmscore,lddt,rmsd,prob"
+n=0
+total=$(wc -l < ../${csv_file})
+while IFS=',' read -r domA domB; do
+	n=$((n+1))
+	outfile="${out_dir}/foldseek_${domA}_${domB}.txt"
+	foldseek easy-search "${domA}.pdb" "${domB}.pdb" "${outfile}" "${tmp_dir}" -e 1000000 --format-output "${fmt}" -v 1 2>> ./foldseek_run.log
+    if (( n % 100 == 0 )); then
+        echo "Progress: $n / $total pairs done"
+    fi
+done < ../${csv_file}
+rm -r ${tmp_dir}
+
+# check and concat result
+cat ./foldseek_run.log
+
+cd ./ECOD_intra_Foldseek.1; ls -1 foldseek_*.txt | wc -l
+5000
+cd ./ECOD_inter_Foldseek.1; ls -1 foldseek_*.txt | wc -l
+5000
+cd ./ECOD_intra_Foldseek.1; cat foldseek_*.txt > ./ECOD_intra_Foldseek.1.txt ; wc -l ./ECOD_intra_Foldseek.1.txt
+cd ./ECOD_inter_Foldseek.1; cat foldseek_*.txt > ./ECOD_inter_Foldseek.1.txt ; wc -l ./ECOD_inter_Foldseek.1.txt
+    3434 ./ECOD_intra_Foldseek.1.txt
+    1489 ./ECOD_inter_Foldseek.1.txt
+# add header
+vim ./ECOD_intra_Foldseek.1.txt
+vim ./ECOD_inter_Foldseek.1.txt
+query	target	fident	alnlen	evalue	bits	alntmscore	qtmscore	ttmscore	lddt	rmsd	prob
+
+
+
+#### test tool: Dali ####
+
+# intra pairs
+csv_file=./df_ecod_intra_pairs.1.csv
+out_dir=./ECOD_intra_Dali
+out_file=./ECOD_intra_Dali.txt
+pdb_dir=./ECOD_testset.1
+rm -rf ${out_dir} ${out_file} ; mkdir -p ${out_dir}/DAT ; cd ${out_dir}
+n=0
+total=$(wc -l < ${csv_file})
+while IFS=',' read -r domA domB; do
+	n=$((n+1))
+	/opt/DaliLite.v5/bin/import.pl --pdbfile ${pdb_dir}/${domA}.pdb --pdbid domA --dat ${out_dir}/DAT --clean > /dev/null 2>> ${out_dir}/dali_run.log
+	/opt/DaliLite.v5/bin/import.pl --pdbfile ${pdb_dir}/${domB}.pdb --pdbid domB --dat ${out_dir}/DAT --clean > /dev/null 2>> ${out_dir}/dali_run.log
+	n_dat=$(ls -1 DAT/*.dat 2>/dev/null | wc -l)
+	if [[ "$n_dat" -eq 2 ]]; then
+		cd1=$(ls DAT/domA*.dat | sed -E 's/DAT\/(domA.).dat/\1/g')
+		cd2=$(ls DAT/domB*.dat | sed -E 's/DAT\/(domB.).dat/\1/g')
+		/opt/DaliLite.v5/bin/dali.pl --cd1 ${cd1} --cd2 ${cd2} --dat1 ${out_dir}/DAT/ --dat2 ${out_dir}/DAT/ --clean > /dev/null 2>> ${out_dir}/dali_run.log
+		if [[ -f "${cd1}.txt" ]]; then
+			grep -E "^\s+1:  " ${cd1}.txt | awk -v a="${domA}" -v b="${domB}" '{print a, b, $3, $4, $5, $6, $7}' OFS='\t' >> ${out_file}
+		else
+			echo "WARNING: no output for pair ${domA},${domB}" >> ${out_dir}/dali_run.warning
+		fi
+	else
+		echo "WARNING: import failed for pair ${domA},${domB}" >> ${out_dir}/dali_run.warning
+	fi
+	rm -f ${cd1}.txt ${out_dir}/DAT/*.dat
+    if (( n % 100 == 0 )); then
+        echo "Progress: $n / $total pairs done"
+    fi
+done < ${csv_file}
+
+
+# inter pairs
+csv_file=./df_ecod_inter_pairs.1.csv
+out_dir=./ECOD_inter_Dali
+out_file=./ECOD_inter_Dali.txt
+pdb_dir=./ECOD_testset.1
+rm -rf ${out_dir} ${out_file} ; mkdir -p ${out_dir}/DAT ; cd ${out_dir}
+n=0
+total=$(wc -l < ${csv_file})
+while IFS=',' read -r domA domB; do
+	n=$((n+1))
+	/opt/DaliLite.v5/bin/import.pl --pdbfile ${pdb_dir}/${domA}.pdb --pdbid domA --dat ${out_dir}/DAT --clean > /dev/null 2>> ${out_dir}/dali_run.log
+	/opt/DaliLite.v5/bin/import.pl --pdbfile ${pdb_dir}/${domB}.pdb --pdbid domB --dat ${out_dir}/DAT --clean > /dev/null 2>> ${out_dir}/dali_run.log
+	n_dat=$(ls -1 DAT/*.dat 2>/dev/null | wc -l)
+	if [[ "$n_dat" -eq 2 ]]; then
+		cd1=$(ls DAT/domA*.dat | sed -E 's/DAT\/(domA.).dat/\1/g')
+		cd2=$(ls DAT/domB*.dat | sed -E 's/DAT\/(domB.).dat/\1/g')
+		/opt/DaliLite.v5/bin/dali.pl --cd1 ${cd1} --cd2 ${cd2} --dat1 ${out_dir}/DAT/ --dat2 ${out_dir}/DAT/ --clean > /dev/null 2>> ${out_dir}/dali_run.log
+		if [[ -f "${cd1}.txt" ]]; then
+			grep -E "^\s+1:  " ${cd1}.txt | awk -v a="${domA}" -v b="${domB}" '{print a, b, $3, $4, $5, $6, $7}' OFS='\t' >> ${out_file}
+		else
+			echo "WARNING: no output for pair ${domA},${domB}" >> ${out_dir}/dali_run.warning
+		fi
+	else
+		echo "WARNING: import failed for pair ${domA},${domB}" >> ${out_dir}/dali_run.warning
+	fi
+	rm -f ${cd1}.txt ${out_dir}/DAT/*.dat
+    if (( n % 100 == 0 )); then
+        echo "Progress: $n / $total pairs done"
+    fi
+done < ${csv_file}
+
+wc -l *_Dali.txt
+     405 ECOD_inter_Dali.txt
+    3033 ECOD_intra_Dali.txt
+    3438 total
+
+# add header
+vim ECOD_intra_Dali.txt
+vim ECOD_inter_Dali.txt
+pdbA	pdbB	Z	rmsd	lali	nres	%id
+
+
+
+#### test tool: GTalign ####
+docker start -ai BioInfo2
+
+cut -f 1,2 ./ECOD_intra_pairs_pred.txt > ./ECOD_intra_pairs_sort.1.txt # rm header
+cut -f 1,2 ./ECOD_inter_pairs_pred.txt > ./ECOD_inter_pairs_sort.1.txt # rm header
+
+vim ./run_parse_GTalign_inter.sh
+#!/bin/bash
+
+# ============================================================
+# Run GTalign on ECOD inter-family/domain pairs
+# Parse GTalign JSON output into a TSV
+# ============================================================
+
+pair_list_file="./ECOD_inter_pairs_sort.1.txt"
+pdb_dir="./ECOD_testset.1"
+
+out_dir="./ECOD_inter_GTalign"
+out_file="${out_dir}/ECOD_inter_GTalign.tsv"
+log_file="${out_dir}/gtalign_run.log"
+warning_file="${out_dir}/gtalign_run.warning"
+
+# ------------------------------------------------------------
+# Initialize output
+# ------------------------------------------------------------
+
+rm -rf "${out_dir}"
+mkdir -p "${out_dir}"
+
+: > "${log_file}"
+: > "${warning_file}"
+
+# TSV header
+printf "%s\n" \
+"domA	domB	query_length	reference_length	tmscore_refn	tmscore_query	d0_refn	d0_query	rmsd	2tmscore_refn	2tmscore_query	n_identities	n_matched	n_gaps	n_aligned	query_from	query_to	refn_from	refn_to" \
+> "${out_file}"
+
+# ------------------------------------------------------------
+# Count pairs
+# ------------------------------------------------------------
+
+total=$(wc -l < "${pair_list_file}")
+n=0
+success=0
+failed=0
+
+# ------------------------------------------------------------
+# Process each pair
+# ------------------------------------------------------------
+
+while IFS=$'\t' read -r domA domB; do
+
+    n=$((n + 1))
+
+    # Unique directory for this pair
+    pair_out="${out_dir}/${domA}_${domB}"
+	mkdir -p "${pair_out}"
+
+    # GTalign JSON output
+    json_out="${pair_out}/${domA}__0.json"
+
+    # --------------------------------------------------------
+    # Run GTalign
+    # --------------------------------------------------------
+
+    gtalign --qrs="${pdb_dir}/${domA}.pdb" --rfs="${pdb_dir}/${domB}.pdb" --pre-score=0 -s 0 --speed=0 -o "${pair_out}" --outfmt=1 > /dev/null 2>> "${log_file}"
+    
+    status=$?
+
+    if [[ ${status} -ne 0 ]]; then
+        echo "WARNING: GTalign failed: ${domA},${domB}" \
+            >> "${warning_file}"
+
+        failed=$((failed + 1))
+        rm -rf "${pair_out}"
+        continue
+    fi
+
+    if [[ ! -f "${json_out}" ]]; then
+        echo "WARNING: JSON output missing: ${domA},${domB}" \
+            >> "${warning_file}"
+
+        failed=$((failed + 1))
+        rm -rf "${pair_out}"
+        continue
+    fi
+
+    # --------------------------------------------------------
+    # Parse JSON
+    #
+    # IMPORTANT:
+    # Use search_results[0].hit_record.alignment
+    # for the detailed alignment statistics.
+    # --------------------------------------------------------
+
+    result=$(jq -r '
+	    .gtalign_search.search_results[0].hit_record as $hit |
+        $hit.alignment as $a |
+
+        [
+            $hit.query_length,
+            $hit.reference_length,
+
+            $a.tmscore_refn,
+            $a.tmscore_query,
+
+            $a.d0_refn,
+            $a.d0_query,
+
+            $a.rmsd,
+
+            $a["2tmscore_refn"],
+            $a["2tmscore_query"],
+
+            $a.n_identities,
+            $a.n_matched,
+            $a.n_gaps,
+            $a.n_aligned,
+
+            $a.query_from,
+            $a.query_to,
+
+            $a.refn_from,
+            $a.refn_to
+
+        ] | @tsv
+    ' "${json_out}")
+
+    # --------------------------------------------------------
+    # Check parsed result
+    # --------------------------------------------------------
+
+    if [[ -z "${result}" || "${result}" == "null"* ]]; then
+
+        echo "WARNING: could not parse GTalign result: ${domA},${domB}" \
+            >> "${warning_file}"
+
+        failed=$((failed + 1))
+        rm -rf "${pair_out}"
+        continue
+    fi
+
+
+    # --------------------------------------------------------
+    # Write TSV
+    # --------------------------------------------------------
+
+    printf "%s\t%s\t%s\n" \
+        "${domA}" \
+        "${domB}" \
+        "${result}" \
+        >> "${out_file}"
+
+    success=$((success + 1))
+
+
+    # --------------------------------------------------------
+    # Remove per-pair JSON after successful parsing
+    # --------------------------------------------------------
+
+    rm -rf "${pair_out}"
+
+
+    # --------------------------------------------------------
+    # Progress
+    # --------------------------------------------------------
+
+    if (( n % 100 == 0 )); then
+        echo "Progress: ${n} / ${total} pairs | success=${success} failed=${failed}"
+    fi
+
+done < "${pair_list_file}"
+
+
+# ------------------------------------------------------------
+# Summary
+# ------------------------------------------------------------
+
+echo
+echo "=========================================="
+echo "GTalign finished"
+echo "=========================================="
+echo "Total pairs:   ${n}"
+echo "Successful:    ${success}"
+echo "Failed:        ${failed}"
+echo
+echo "TSV:"
+echo "  ${out_file}"
+echo
+echo "Log:"
+echo "  ${log_file}"
+echo
+echo "Warnings:"
+echo "  ${warning_file}"
+echo "=========================================="
+
+# END OF SCRIPT
+chmod +x ./run_parse_GTalign_intra.sh
+chmod +x ./run_parse_GTalign_inter.sh
+./run_parse_GTalign_intra.sh;
+./run_parse_GTalign_inter.sh
+
+==========================================
+GTalign finished
+==========================================
+Total pairs:   5000
+Successful:    4323
+Failed:        677
+
+TSV:
+  ./ECOD_intra_GTalign/ECOD_intra_GTalign.tsv
+
+Log:
+  ./ECOD_intra_GTalign/gtalign_run.log
+
+Warnings:
+  ./ECOD_intra_GTalign/gtalign_run.warning
+==========================================
+
+==========================================
+GTalign finished
+==========================================
+Total pairs:   5000
+Successful:    4344
+Failed:        656
+
+TSV:
+  ./ECOD_inter_GTalign/ECOD_inter_GTalign.tsv
+
+Log:
+  ./ECOD_inter_GTalign/gtalign_run.log
+
+Warnings:
+  ./ECOD_inter_GTalign/gtalign_run.warning
+==========================================
+
+wc -l ./ECOD_intra_GTalign/ECOD_intra_GTalign.tsv
+wc -l ./ECOD_inter_GTalign/ECOD_inter_GTalign.tsv
+
+mv ECOD_*_GTalign/ECOD_*_GTalign.tsv ./
+
+temp <- read.table("ECOD_intra_GTalign.tsv", header = TRUE, comment.char = "#", sep = "\t", quote = "", colClasses = c("character", "character", rep(NA, 17)))
+temp <- read.table("ECOD_inter_GTalign.tsv", header = TRUE, comment.char = "#", sep = "\t", quote = "", colClasses = c("character", "character", rep(NA, 17)))
+
+
+#### test tool: GraSR ####
+conda activate grasr
+
+# some pdbs was failed to read because of containing non-AA ligand
+Total PDBs: 13551
+Bad PDBs: 5
+002485692.pdb	IndexError	list index out of range
+002834658.pdb	IndexError	list index out of range
+002834659.pdb	IndexError	list index out of range
+002834661.pdb	IndexError	list index out of range
+002834664.pdb	IndexError	list index out of range
+
+# trim pdbs to only include AA (ATOM) rows
+
+cd ./ECOD_testset.1
+mkdir -p ./ECOD_testset.2/
+
+src="./ECOD_testset.1"
+dst="./ECOD_testset.2"
+
+mkdir -p "$dst"
+
+for pdb in "$src"/*.pdb; do
+    name=$(basename "$pdb")
+    awk '
+    BEGIN {
+        aa["ALA"]=1; aa["ARG"]=1; aa["ASN"]=1; aa["ASP"]=1; aa["CYS"]=1;
+        aa["GLN"]=1; aa["GLU"]=1; aa["GLY"]=1; aa["HIS"]=1; aa["ILE"]=1;
+        aa["LEU"]=1; aa["LYS"]=1; aa["MET"]=1; aa["PHE"]=1; aa["PRO"]=1;
+        aa["SER"]=1; aa["THR"]=1; aa["TRP"]=1; aa["TYR"]=1; aa["VAL"]=1;
+    }
+    $1 == "ATOM" && aa[substr($0,18,3)] {
+        print
+    }
+    ' "$pdb" > "$dst/$name"
+done
+
+echo "Original: $(find "$src" -name '*.pdb' | wc -l)"
+echo "Cleaned:  $(find "$dst" -name '*.pdb' | wc -l)"
+
+
+python - <<'PY'
+from Bio.PDB import PDBParser
+from pathlib import Path
+
+pdb_dir = Path("./ECOD_testset.2")
+
+parser = PDBParser(QUIET=True)
+
+bad = []
+empty = []
+
+for pdb in sorted(pdb_dir.glob("*.pdb")):
+    try:
+        structure = parser.get_structure("x", pdb)
+        ca = sum(
+            1
+            for model in structure
+            for chain in model
+            for residue in chain
+            if residue.has_id("CA")
+        )
+        if ca == 0:
+            empty.append((pdb.name, ca))
+    except Exception as e:
+        bad.append((pdb.name, type(e).__name__, str(e)))
+
+print("Total:", len(list(pdb_dir.glob("*.pdb"))))
+print("Parse failures:", len(bad))
+print("No CA atoms:", len(empty))
+
+if bad:
+    print("\nPARSE FAILURES:")
+    for x in bad[:20]:
+        print(x)
+
+if empty:
+    print("\nNO CA:")
+    for x in empty[:20]:
+        print(x)
+PY
+
+# run GraSR
+pdb_dir="./ECOD_testset.2"
+out_dir="./ECOD_GraSR"
+mkdir -p "${out_dir}"
+
+# cd to GraSR dir
+# Generate descriptors once for all pdbs
+python ./main.py -m saved_models -q "${pdb_dir}" -o "${out_dir}"
+
+# Then calculate all pairwise GraSR distances
+# cd to GraSR dir
+
+python - <<'PY'
+import pickle
+import torch
+from retrieval import len_scaling_cos_dist
+
+pair_list_file = "./ECOD_inter_pairs_sort.1.txt"
+descriptor_file = "./ECOD_GraSR/query_descriptors.pkl"
+output_file = "./ECOD_GraSR/ECOD_inter_GraSR.tsv"
+
+with open(descriptor_file, "rb") as f:
+    descriptors = pickle.load(f)
+print("Loaded descriptors:", len(descriptors))
+
+with open(pair_list_file) as f, open(output_file, "w") as out:
+    out.write("domA\tdomB\tgrasr_distance\n")
+    n = 0
+    for line in f:
+        line = line.rstrip("\n")
+        if not line:
+            continue
+        domA, domB = line.split("\t")[:2]
+        keyA = domA + ".pdb"
+        keyB = domB + ".pdb"
+        if keyA not in descriptors:
+            raise KeyError(f"Missing descriptor: {keyA}")
+        if keyB not in descriptors:
+            raise KeyError(f"Missing descriptor: {keyB}")
+        a = descriptors[keyA]
+        b = descriptors[keyB]
+        score = len_scaling_cos_dist(
+            torch.from_numpy(a[:-1]).reshape(1, -1),
+            torch.from_numpy(b[:-1]).reshape(1, -1),
+            [int(a[-1])],
+            [int(b[-1])]
+        ).item()
+        out.write(f"{domA}\t{domB}\t{score:.10f}\n")
+        n += 1
+        if n % 100 == 0:
+            print(f"Processed {n} pairs")
+print(f"Done: {n} pairs")
+print(f"Output: {output_file}")
+PY
+
+mv ./ECOD_GraSR/ECOD_*_GraSR.tsv ./
+# ECOD_intra_GraSR.tsv
+# ECOD_inter_GraSR.tsv
+
+
+#### test tool: FoldExplorer ####
+conda activate FoldExplorer
+
+pdb_dir="./ECOD_testset.2"
+out_dir="./ECOD_FoldExplorer"
+tmp_dir="./ECOD_FoldExplorer_tmp"
+rm -rf "$out_dir" "$tmp_dir"
+mkdir -p "$out_dir" "$tmp_dir"
+
+# cd to FoldExplorer dir
+python extract.py -q "$pdb_dir" -tmp "$tmp_dir" -o "$out_dir"
+
+# cd to FoldExplorer dir
+
+python - <<'PY'
+import pickle
+import numpy as np
+
+pair_list_file = "./ECOD_inter_pairs_sort.1.txt"
+descriptor_dir = "./ECOD_FoldExplorer"
+output_file = "./ECOD_FoldExplorer/ECOD_inter_FoldExplorer.tsv"
+
+# Load all descriptor files
+descriptors = {}
+
+for filename in ["descriptors_1.pkl", "descriptors_2.pkl"]:
+    path = f"{descriptor_dir}/{filename}"
+    with open(path, "rb") as f:
+        d = pickle.load(f)
+    print(f"Loaded {filename}: {len(d)} structures")
+    descriptors.update(d)
+
+print("Total descriptors:", len(descriptors))
+
+# Normalize all descriptors once.
+# Then cosine similarity is simply the dot product.
+normalized = {
+    name: desc / np.linalg.norm(desc)
+    for name, desc in descriptors.items()
+}
+
+n = 0
+missing = 0
+
+with open(pair_list_file) as f, open(output_file, "w") as out:
+    out.write("domA\tdomB\tfoldexplorer_cosine_similarity\n")
+    for line in f:
+        line = line.rstrip("\n")
+        if not line:
+            continue
+        fields = line.split("\t")
+        domA = fields[0]
+        domB = fields[1]
+        keyA = domA + ".pdb"
+        keyB = domB + ".pdb"
+        if keyA not in normalized:
+            print("Missing descriptor:", keyA)
+            missing += 1
+            continue
+        if keyB not in normalized:
+            print("Missing descriptor:", keyB)
+            missing += 1
+            continue
+        score = np.dot(normalized[keyA], normalized[keyB])
+        out.write(f"{domA}\t{domB}\t{score:.10f}\n")
+        n += 1
+        if n % 500 == 0:
+            print(f"Processed {n} pairs")
+print()
+print(f"Pairs scored: {n}")
+print(f"Missing descriptors: {missing}")
+print(f"Output: {output_file}")
+PY
+
+head ./ECOD_FoldExplorer/*.tsv
+==> ./ECOD_FoldExplorer/ECOD_inter_FoldExplorer.tsv <==
+domA	domB	foldexplorer_cosine_similarity
+000000021	003909552	0.1705620736
+000000092	001291939	0.0083248988
+000000187	000002136	-0.0399692208
+000011308	000000310	-0.0168982930
+003344250	000000377	-0.0790603757
+000000405	004590724	0.0755890459
+004670545	000000464	0.1504516900
+003559516	000000470	0.0595972538
+000000659	000007430	0.0980009660
+
+==> ./ECOD_FoldExplorer/ECOD_intra_FoldExplorer.tsv <==
+domA	domB	foldexplorer_cosine_similarity
+003336210	000000108	0.1814174354
+001030933	000000171	0.0821035802
+000000277	000000279	0.7273911238
+000000350	000000379	0.4643758535
+000000376	003800097	0.1693788469
+000000396	000000397	0.1338607073
+000000402	003436847	-0.0530965254
+000000404	004288334	0.3536649644
+000000406	000000395	0.1846188754
+
+mv ECOD_FoldExplorer/ECOD_*_FoldExplorer.tsv ./
+
+
+
+#### test tool: LoL-align ####
+# packaged with foldseek, monomer mode
+
+# Run LoL-align for intra pairs
+pair_list_file=./ECOD_intra_pairs_sort.1.txt
+out_dir=./ECOD_intra_lolalign.1
+tmp_dir=./lolalign_tmp
+mkdir -p ${out_dir} ${tmp_dir}
+cd ./ECOD_testset.2
+fmt="query,target,fident,alnlen,evalue,bits,alntmscore,qtmscore,ttmscore,lddt,rmsd,prob"
+n=0
+total=$(wc -l < ${pair_list_file})
+while IFS=$'\t' read -r domA domB; do
+	n=$((n+1))
+	outfile="${out_dir}/lolalign_${domA}_${domB}.txt"
+	foldseek easy-search "${domA}.pdb" "${domB}.pdb" "${outfile}" "${tmp_dir}" -e 1000000 --alignment-type 3 --lolalign-multidomain 0 --format-output "${fmt}" -v 1 2>> ./lolalign_run.log
+    if (( n % 100 == 0 )); then
+        echo "Progress: $n / $total pairs done"
+    fi
+done < ${pair_list_file}
+rm -rf ${tmp_dir}
+
+
+# Run LoL-align for inter pairs
+pair_list_file=./ECOD_inter_pairs_sort.1.txt
+out_dir=./ECOD_inter_lolalign.1
+tmp_dir=./lolalign_tmp
+mkdir -p ${out_dir} ${tmp_dir}
+cd ./ECOD_testset.2
+fmt="query,target,fident,alnlen,evalue,bits,alntmscore,qtmscore,ttmscore,lddt,rmsd,prob"
+n=0
+total=$(wc -l < ${pair_list_file})
+while IFS=$'\t' read -r domA domB; do
+	n=$((n+1))
+	outfile="${out_dir}/lolalign_${domA}_${domB}.txt"
+	foldseek easy-search "${domA}.pdb" "${domB}.pdb" "${outfile}" "${tmp_dir}" -e 1000000 --alignment-type 3 --lolalign-multidomain 0 --format-output "${fmt}" -v 1 2>> ./lolalign_run.log
+    if (( n % 100 == 0 )); then
+        echo "Progress: $n / $total pairs done"
+    fi
+done < ${pair_list_file}
+rm -rf ${tmp_dir}
+
+
+# check and concat result
+cat ./lolalign_run.log # empty
+cd ./ECOD_intra_lolalign.1; ls -1 lolalign_*.txt | wc -l # 5000
+cd ./ECOD_inter_lolalign.1; ls -1 lolalign_*.txt | wc -l # 5000
+
+cd ./ECOD_intra_lolalign.1; cat lolalign_*.txt > ./ECOD_intra_lolalign.1.tsv ; wc -l ./ECOD_intra_lolalign.1.tsv
+    3492 ./ECOD_intra_lolalign.1.tsv
+
+cd ./ECOD_inter_lolalign.1; cat lolalign_*.txt > ./ECOD_inter_lolalign.1.tsv ; wc -l ./ECOD_inter_lolalign.1.tsv
+    1432 ./ECOD_inter_lolalign.1.tsv
+
+# add header
+vim ./ECOD_intra_lolalign.1.tsv
+vim ./ECOD_inter_lolalign.1.tsv
+query	target	fident	alnlen	evalue	bits	alntmscore	qtmscore	ttmscore	lddt	rmsd	prob

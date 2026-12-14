@@ -1,0 +1,943 @@
+Analysis_benchmark_SCOPe.txt
+
+Shu-Ting Cho <shutingcho@pitt.edu>
+
+# Fig1. ROC curves for SCOPe benchmark 
+
+# building test set from SCOPe protein domain database
+## SCOPe Protein domains are grouped into four levels:
+# Family: Groups proteins with clear evolutionary relationships and similar sequences or functions.
+# Superfamily: Brings together distantly related proteins that share structural features and a probable common ancestor, even with low sequence similarity.
+# Fold: Categories based on major global secondary structure arrangements, core composition, and topology regardless of ancestry.
+# Class: Broad top-level groupings based on general secondary structure content.
+
+# Negatives (inter homolog): Different Fold
+# Positives (intra homolog): Same Family
+
+## download grouped domain data from SCOPe
+# download pdb style file for each domain
+https://scop.berkeley.edu/astral/pdbstyle/ver=2.08
+https://scop.berkeley.edu/astral/ver=2.08
+
+# the 40% ID filtered subset
+https://scop.berkeley.edu/downloads/pdbstyle/pdbstyle-sel-gs-bib-40-2.08.tgz
+https://scop.berkeley.edu/downloads/scopeseq-2.08/astral-scopedom-seqres-gd-sel-gs-bib-40-2.08.fa
+tar -xvzf pdbstyle-sel-gs-bib-40-2.08.tgz
+
+# class table
+https://scop.berkeley.edu/downloads/parse/dir.cla.scope.2.08-stable.txt
+
+# to download individual PDB using IDs
+https://scop.berkeley.edu/downloads/pdbstyle/pdbstyle-2.08/lb/d3lb2a_.ent
+
+
+# prepare list of grouped domains
+set.seed(123)
+
+scope_cla <- read.table("dir.cla.scope.2.08-stable.txt", comment.char = "#", sep = "\t", col.names = c("sid",  "pdbid",  "region",  "sccs",  "sunid",  "ancestors"), stringsAsFactors = FALSE, quote = "")
+
+scope_cla$ancestors <- gsub("[a-z]+=", "", scope_cla$ancestors)
+anc_matrix <- do.call(rbind, strsplit(scope_cla$ancestors, ","))
+colnames(anc_matrix) <- c("class", "fold", "superfamily", "family", "protein", "species", "px")
+scope_cla <- cbind(scope_cla, anc_matrix)
+dim(scope_cla)
+# [1] 344851     13
+
+## restrict to the 7 true structural classes (a-g)
+scope_cla.1 <- scope_cla[substr(scope_cla$sccs, 1, 1) %in% letters[1:7], ]
+dim(scope_cla.1)
+# [1] 302609     13
+
+# only keep domains present in the "40% ID filtered subset"
+scope_cla.1$ent_path <- file.path("pdbstyle-2.08", substr(scope_cla.1$pdbid, 2, 3), paste0(scope_cla.1$sid, ".ent"))
+scope_cla.1$ent_exists <- file.exists(scope_cla.1$ent_path)
+table(scope_cla.1$ent_exists)
+#  FALSE   TRUE 
+# 287432  15177 
+
+scope_cla.2 <- scope_cla.1[scope_cla.1$ent_exists, ]
+rownames(scope_cla.2) <- NULL
+dim(scope_cla.2)
+# [1] 15177    15
+
+
+# some domains do not have faa
+# some domains have multiple chains
+
+# reconstruct benchmark, exclude multi-chain domains
+get_n_chains <- function(region) {
+  segments <- strsplit(region, ",")[[1]]
+  chains <- gsub("^(\\S):.*", "\\1", segments)
+  length(unique(chains))
+}
+scope_cla.2$n_chains <- sapply(scope_cla.2$region, get_n_chains)
+table(scope_cla.2$n_chains)
+	1     2     3     4 
+15129    44     3     1 
+
+scope_cla.3 <- scope_cla.2[scope_cla.2$n_chains==1L,]
+dim(scope_cla.3)
+# [1] 15129    16
+
+# check PDB formats
+check_PDB_format <- function(path) {
+	# 1. File exists
+	if (!file.exists(path)) {
+		cat('file not exist:', path, '\n')
+		return(TRUE)
+	}
+	lines <- readLines(path, warn = FALSE)
+	ca_lines <- lines[grepl("^ATOM", lines) & grepl("\\sCA\\s", lines)]
+
+	# 2. File has ATOM (CA) records
+	if (length(ca_lines) == 0L) {
+		cat('no ATOM:', path, '\n')
+		return(TRUE)
+	}
+
+	## chain (col 22) + resSeq (cols 23-26) + iCode (col 27) identifies a residue
+	resid_key <- substr(ca_lines, 22, 27)
+	n_unique  <- length(unique(resid_key))
+
+	# 3. Longer than 3 residues
+	if (n_unique < 3) {
+		cat('too short:', path, '\n')
+		return(TRUE)
+	}
+
+	FALSE
+}
+
+#### intra homolog (positives): same family ####
+length(unique(scope_cla.3$family))
+# [1] 4693
+
+scope_cla.3.temp <- scope_cla.3
+df_scope_intra_pairs.2 <- data.frame(sid1 = character(0), sid2 = character(0))
+i <- 0
+n_target <- 5000
+pb <- txtProgressBar(max = n_target, style = 3)
+while (i < n_target) {
+	family_h <- sample(unique(scope_cla.3.temp$family), 1)
+	pool <- scope_cla.3.temp[scope_cla.3.temp$family==family_h,]
+	if (nrow(pool) > 1) {
+		pair_h <- pool[sample(seq_len(nrow(pool)), 2),]
+		# check PDB
+		fail <- FALSE
+		for (path_h in pair_h$ent_path) {
+			if (check_PDB_format(path_h)) {
+				fail <- TRUE
+				scope_cla.3.temp <- scope_cla.3.temp[! scope_cla.3.temp$ent_path==path_h,]
+			}
+		}
+		if (! fail) { # both passed
+			df_scope_intra_pairs.2 <- rbind(
+				df_scope_intra_pairs.2,
+				data.frame(sid1 = pair_h[1, 'sid'], sid2 = pair_h[2, 'sid'])
+			)
+			scope_cla.3.temp <- scope_cla.3.temp[! scope_cla.3.temp$sid %in% pair_h$sid,]
+			i = i + 1
+			setTxtProgressBar(pb, i)
+		}
+	}
+}
+length(unique(c(df_scope_intra_pairs.2$sid1,df_scope_intra_pairs.2$sid2)))
+# [1] 10000
+
+
+#### inter homolog (negatives): diff fold ####
+length(unique(scope_cla.3$fold))
+# [1] 1253
+
+scope_cla.3.temp <- scope_cla.3
+df_scope_inter_pairs.2 <- data.frame(sid1 = character(0), sid2 = character(0))
+i <- 0
+n_target <- 5000
+pb <- txtProgressBar(max = n_target, style = 3)
+while (i < n_target) {
+	folds_h <- sample(unique(scope_cla.3.temp$fold), 2)
+	sids <- c()
+	for (fold_h in folds_h) {
+		pool <- scope_cla.3.temp[scope_cla.3.temp$fold==fold_h,]
+		if (nrow(pool) > 0) {
+			row_h <- pool[sample(seq_len(nrow(pool)), 1),]
+			if (check_PDB_format(row_h$ent_path)) {
+				fail <- TRUE
+				scope_cla.3.temp <- scope_cla.3.temp[! scope_cla.3.temp$ent_path==row_h$ent_path,]
+			} else {
+				sids <- c(sids, row_h$sid)
+			}
+		}
+	}
+	if (length(sids)==2L) {
+		df_scope_inter_pairs.2 <- rbind(
+			df_scope_inter_pairs.2,
+			data.frame(sid1 = sids[1], sid2 = sids[2])
+		)
+		scope_cla.3.temp <- scope_cla.3.temp[! scope_cla.3.temp$sid %in% sids,]
+		i = i + 1
+		setTxtProgressBar(pb, i)
+	}
+}
+length(unique(c(df_scope_inter_pairs.2$sid1,df_scope_inter_pairs.2$sid2)))
+# [1] 10000
+length(unique(scope_cla.3[scope_cla.3$sid %in% c(df_scope_inter_pairs.2$sid1, df_scope_inter_pairs.2$sid2),'fold']))
+# [1] 1253
+
+write.table(df_scope_intra_pairs.2, "df_scope_intra_pairs.2.csv", sep = ",", quote = FALSE, row.names = FALSE, col.names = FALSE)
+write.table(df_scope_inter_pairs.2, "df_scope_inter_pairs.2.csv", sep = ",", quote = FALSE, row.names = FALSE, col.names = FALSE)
+
+
+# copy pdb files to working dir
+mkdir -p ./SCOPe_testset.2
+
+sids_needed <- scope_cla.3[scope_cla.3$sid %in% c(df_scope_intra_pairs.2$sid1, df_scope_intra_pairs.2$sid2, df_scope_inter_pairs.2$sid1, df_scope_inter_pairs.2$sid2), ]
+dest_paths <- file.path('./SCOPe_testset.2', paste0(sids_needed$sid, '.pdb'))
+file.copy(from = sids_needed$ent_path, to = dest_paths, overwrite = TRUE)
+
+cd ./SCOPe_testset.2; ls -1 | wc -l
+	13093
+
+### rerun USalign
+# set par
+csv_file=df_scope_intra_pairs.2.csv
+mkdir -p ./SCOPe_intra_USalign.2
+# run USalign
+cd ./SCOPe_testset.2
+while IFS=',' read -r domA domB; do
+	./USalign "${domA}.pdb" "${domB}.pdb" -mol prot > ./SCOPe_intra_USalign.2/outfmt0_${domA}_${domB}.txt
+done < ../${csv_file}
+# parse result
+cd ./SCOPe_intra_USalign.2/;ls -1 | wc -l
+	5000
+python3 ./parse_outfmt0.9.py > ./SCOPe_intra_pairs_pred.2.txt
+wc -l ./SCOPe_intra_pairs_pred.2.txt
+	5001 ./SCOPe_intra_pairs_pred.2.txt
+
+
+csv_file=df_scope_inter_pairs.2.csv
+mkdir -p ./SCOPe_inter_USalign.2
+# run USalign
+cd ./SCOPe_testset.2
+while IFS=',' read -r domA domB; do
+	./USalign "${domA}.pdb" "${domB}.pdb" -mol prot > ./SCOPe_inter_USalign.2/outfmt0_${domA}_${domB}.txt
+done < ../${csv_file}
+
+# parse result
+cd ./SCOPe_inter_USalign.2/;ls -1 | wc -l
+	5000
+python3 ./parse_outfmt0.9.py > ./SCOPe_inter_pairs_pred.2.txt
+wc -l ./SCOPe_inter_pairs_pred.2.txt
+	5001 ./SCOPe_inter_pairs_pred.2.txt
+
+
+df_SCOPe_intra_pred.2 <- read.table("SCOPe_intra_pairs_pred.2.txt", header = TRUE, comment.char = "#", sep = "\t", quote = "")
+df_SCOPe_inter_pred.2 <- read.table("SCOPe_inter_pairs_pred.2.txt", header = TRUE, comment.char = "#", sep = "\t", quote = "")
+
+
+
+#### test tool: BLASTp ####
+# get fasta files
+library(Biostrings)
+SCOPe_fa <- readAAStringSet('astral-scopedom-seqres-gd-sel-gs-bib-40-2.08.fa')
+# AAStringSet object of length 15177:
+#         width seq                                            names               
+#     [1]   116 SLFEQLGGQAAVQAVTAQFYAN...AALVEQTVAVAETVRGDVVTV d1dlwa_ a.1.1.1 (...
+#     [2]   127 GLLSRLRKREPISIYDKIGGHE...PSETITEILGVIAPLAVDVTS d2gkma_ a.1.1.1 (...
+#     [3]   126 KSFYDAVGGAKTFDAIVSRFYA...HRRELLDYLEMAAHSLVNSPF d1ngka_ a.1.1.1 (...
+#     [4]   128 EQWQTLYEAIGGEETVAKLVEA...QFYHRLVLTAHHMVNTPDHLD d2bkma_ a.1.1.1 (...
+#     [5]   123 ASLYEKLGGAAAVDLAVEKFYG...LIDEVVTIVGSVQHRNDVLNR d4i0va_ a.1.1.1 (...
+#     ...   ... ...
+# [15173]   143 MPKVKRSRKAPPDGWELIEPTL...KSKLEVGRIIECTHCGCRGCS d6id0n_ g.99.1.1 ...
+# [15174]   139 NEPPPNICEQCLGDEANIRMTK...QITSDPSEADNIVDKLKNILL d5lj3n2 g.100.1.1...
+# [15175]    90 AKHHPDLIFCRKQAGVAIGRLC...YCKECTIQEKDRDGCPKIVNL d5syba_ g.101.1.1...
+# [15176]   131 RYCVFSHDEMICKMASKADVLD...RYRYTLDDLYPMMNALKLRAE d5fyza2 g.102.1.0...
+# [15177]    90 GVKKWDVKKIRDAVVSGGGGWH...PMSVEDDLQTSRQWLCAKRSK d4g26a2 g.103.1.1...
+
+names(SCOPe_fa) <- gsub('^(\\S+) .*', '\\1', names(SCOPe_fa))
+head(names(SCOPe_fa))
+# [1] "d1dlwa_" "d2gkma_" "d1ngka_" "d2bkma_" "d4i0va_" "d1asha_"
+
+dir.create("SCOPe_testset_fa")
+pdb_ids <- unique(c(df_SCOPe_intra_pred.2$PDBS, df_SCOPe_intra_pred.2$PDBL, df_SCOPe_inter_pred.2$PDBS, df_SCOPe_inter_pred.2$PDBL))
+for (pdb_id in pdb_ids) {
+	seq <- SCOPe_fa[names(SCOPe_fa)==pdb_id]
+	if (length(seq)==1L) {
+		writeXStringSet(seq, filepath=paste0('SCOPe_testset_fa/', pdb_id, '.faa'))
+	} else {
+		cat(pdb_id, length(seq), '\n')
+	}
+}
+
+cd ./SCOPe_testset_fa; ls -1 *.faa | wc -l
+   13093
+
+
+
+# run BLASTP w/ -max_hsps 1
+input_list=SCOPe_intra_pairs_pred.2.txt
+out_dir=./SCOPe_intra_BLASTp.2
+mkdir -p ${out_dir}
+cd ./SCOPe_testset_fa
+n=0
+total=$(( $(wc -l < ../${input_list}) - 1 ))
+tail -n +2 ../${input_list} | cut -f1,2 | while IFS=$'\t' read -r domA domB; do
+	n=$((n+1))
+	outfile="${out_dir}/outfmt6_${domA}_${domB}.txt"
+	blastp -query "${domA}.faa" -subject "${domB}.faa" -outfmt "6 qseqid sseqid pident length mismatch gapopen qstart qend sstart send evalue bitscore qcovs qlen slen" -evalue 1000000 -max_hsps 1 -out "${outfile}"
+	if (( n % 10 == 0 )); then
+		echo "Progress: $n / $total pairs done"
+	fi
+done
+echo "Finished: $n / $total pairs processed"
+cd ./SCOPe_intra_BLASTp.2; ls -1 outfmt6_*.txt | wc -l
+5000
+cat outfmt6_*.txt > ./SCOPe_intra_BLASTp.2_cat.txt
+wc -l ./SCOPe_intra_BLASTp.2_cat.txt
+    4461 ./SCOPe_intra_BLASTp.2_cat.txt
+
+input_list=SCOPe_inter_pairs_pred.2.txt
+out_dir=./SCOPe_inter_BLASTp.2
+mkdir -p ${out_dir}
+cd ./SCOPe_testset_fa
+n=0
+total=$(( $(wc -l < ../${input_list}) - 1 ))
+tail -n +2 ../${input_list} | cut -f1,2 | while IFS=$'\t' read -r domA domB; do
+	n=$((n+1))
+	outfile="${out_dir}/outfmt6_${domA}_${domB}.txt"
+	blastp -query "${domA}.faa" -subject "${domB}.faa" -outfmt "6 qseqid sseqid pident length mismatch gapopen qstart qend sstart send evalue bitscore qcovs qlen slen" -evalue 1000000 -max_hsps 1 -out "${outfile}"
+	if (( n % 10 == 0 )); then
+		echo "Progress: $n / $total pairs done"
+	fi
+done
+echo "Finished: $n / $total pairs processed"
+cd ./SCOPe_inter_BLASTp.2; ls -1 outfmt6_*.txt | wc -l
+5000
+cat outfmt6_*.txt > ./SCOPe_inter_BLASTp.2_cat.txt
+wc -l ./SCOPe_inter_BLASTp.2_cat.txt
+    3530 ./SCOPe_inter_BLASTp.2_cat.txt
+
+vim ./SCOPe_intra_BLASTp.2_cat.txt
+vim ./SCOPe_inter_BLASTp.2_cat.txt
+qseqidq	sseqidq	pidentq	lengthq	mismatchq	gapopenq	qstartq	qendq	sstartq	sendq	evalueq	bitscoreq	qcovsq	qlenq	slen
+
+head ./SCOPe_*_BLASTp.2_cat.txt
+==> ./SCOPe_inter_BLASTp.2_cat.txt <==
+qseqidq	sseqidq	pidentq	lengthq	mismatchq	gapopenq	qstartq	qendq	sstartq	sendq	evalueq	bitscoreq	qcovsq	qlenq	slen
+d16vpa_	d1gnla_	25.000	36	27	0	239	274	458	493	0.87	17.7	10	356	543
+d1914a2	d2apla1	30.435	23	13	1	74	93	6	28	2.4	12.3	21	97	149
+d1a0pa2	d1vpta_	18.919	111	81	3	1	111	186	287	11	12.3	61	182	297
+d1a1xa_	d6ly5a_	44.444	9	5	0	60	68	143	151	2.4	14.6	8	106	742
+d1a2pa_	d2o3ia1	24.490	49	25	2	31	67	302	350	2.1	13.9	34	108	389
+d1a3xa3	d1vz6a_	62.500	8	3	0	62	69	341	348	5.2	13.1	6	134	383
+d1a5ea_	d1c3ca_	33.333	42	23	1	12	48	93	134	0.27	17.3	24	156	429
+d1a5ta2	d1cs1a_	20.455	44	25	1	35	78	185	218	3.8	14.2	21	207	384
+d1a62a1	d3bjsa1	50.000	8	4	0	8	15	120	127	0.46	13.1	17	47	129
+
+==> ./SCOPe_intra_BLASTp.2_cat.txt <==
+qseqidq	sseqidq	pidentq	lengthq	mismatchq	gapopenq	qstartq	qendq	sstartq	sendq	evalueq	bitscoreq	qcovsq	qlenq	slen
+d1914a1	d1914a2	27.273	33	15	1	45	68	56	88	0.056	16.2	31	78	97
+d1a04a1	d1fsea_	39.623	53	32	0	7	59	5	57	2.05e-12	42.4	79	67	67
+d1a0aa_	d1an4a1	25.862	58	42	1	2	59	4	60	4.80e-07	28.5	92	63	64
+d1a0ia1	d1x9na2	54.545	11	5	0	99	109	116	126	0.042	17.7	10	109	148
+d1a0tp_	d1mpra_	24.070	457	269	17	4	413	2	427	2.70e-22	84.7	99	413	427
+d1a17a_	d5ganj_	42.857	14	8	0	34	47	607	620	0.49	17.3	9	159	744
+d1a1va1	d1yksa2	41.667	12	7	0	100	111	277	288	0.41	16.2	9	136	299
+d1a1xa_	d1jsga_	39.252	107	63	1	2	106	5	111	7.06e-25	77.4	99	106	111
+d1a3aa_	d1a6ja_	25.581	129	90	3	17	141	20	146	8.70e-12	45.8	86	145	150
+
+
+
+#### test tool: Foldseek ####
+# deal w/ multi model PDB: keep the first model
+mkdir ./SCOPe_testset.3/
+cd ./SCOPe_testset.2/
+for f in *.pdb; do
+    n_models=$(grep -c "^MODEL" "$f")
+    if [[ "$n_models" -gt 1 ]]; then
+		awk '/^ENDMDL/{print; exit} {print}' "$f" > "./SCOPe_testset.3/$f"
+	else
+		cp $f ./SCOPe_testset.3/
+    fi
+done
+
+# Run Foldseek for intra pairs
+csv_file=df_scope_intra_pairs.2.csv
+out_dir=./SCOPe_intra_Foldseek.1
+tmp_dir=./foldseek_tmp
+mkdir -p ${out_dir} ${tmp_dir}
+cd ./SCOPe_testset.3
+fmt="query,target,fident,alnlen,evalue,bits,alntmscore,qtmscore,ttmscore,lddt,rmsd,prob"
+n=0
+total=$(wc -l < ../${csv_file})
+while IFS=',' read -r domA domB; do
+	n=$((n+1))
+	outfile="${out_dir}/foldseek_${domA}_${domB}.txt"
+	foldseek easy-search "${domA}.pdb" "${domB}.pdb" "${outfile}" "${tmp_dir}" -e 1000000 --format-output "${fmt}" -v 1 2>> ./foldseek_run.log
+    if (( n % 100 == 0 )); then
+        echo "Progress: $n / $total pairs done"
+    fi
+done < ../${csv_file}
+rm -r ${tmp_dir}
+
+
+# Run Foldseek for inter pairs
+csv_file=df_scope_inter_pairs.2.csv
+out_dir=./SCOPe_inter_Foldseek.1
+tmp_dir=./foldseek_tmp
+mkdir -p ${out_dir} ${tmp_dir}
+cd ./SCOPe_testset.3
+fmt="query,target,fident,alnlen,evalue,bits,alntmscore,qtmscore,ttmscore,lddt,rmsd,prob"
+n=0
+total=$(wc -l < ../${csv_file})
+while IFS=',' read -r domA domB; do
+	n=$((n+1))
+	outfile="${out_dir}/foldseek_${domA}_${domB}.txt"
+	foldseek easy-search "${domA}.pdb" "${domB}.pdb" "${outfile}" "${tmp_dir}" -e 1000000 --format-output "${fmt}" -v 1 2>> ./foldseek_run.log
+    if (( n % 100 == 0 )); then
+        echo "Progress: $n / $total pairs done"
+    fi
+done < ../${csv_file}
+rm -r ${tmp_dir}
+
+# check and concat result
+cat ./foldseek_run.log
+# Could not create symlink of ./foldseek_tmp/4775958541355137939!
+cd ./SCOPe_intra_Foldseek.1; ls -1 foldseek_*.txt | wc -l # 5000
+cd ./SCOPe_inter_Foldseek.1; ls -1 foldseek_*.txt | wc -l # 4999
+cd ./SCOPe_inter_Foldseek.1
+comm -23 <(sort ./df_scope_inter_pairs.2.csv) \
+         <(ls -1 foldseek_*.txt | sed -E 's/foldseek_(.{7})_(.{7}).txt/\1,\2/g' | sort)
+# d3dkma1,d2hpga_ # rerun this pair
+domA='d3dkma1'
+domB='d2hpga_'
+outfile="${out_dir}/foldseek_${domA}_${domB}.txt"
+foldseek easy-search "${domA}.pdb" "${domB}.pdb" "${outfile}" "${tmp_dir}" -e 1000000 --format-output "${fmt}" -v 3
+cd ./SCOPe_inter_Foldseek.1; ls -1 foldseek_*.txt | wc -l # 5000
+
+cd ./SCOPe_intra_Foldseek.1; cat foldseek_*.txt > ./SCOPe_intra_Foldseek.1.txt ; wc -l ./SCOPe_intra_Foldseek.1.txt
+    4751 ./SCOPe_intra_Foldseek.1.txt
+
+cd ./SCOPe_inter_Foldseek.1; cat foldseek_*.txt > ./SCOPe_inter_Foldseek.1.txt ; wc -l ./SCOPe_inter_Foldseek.1.txt
+    2237 ./SCOPe_inter_Foldseek.1.txt
+
+# add header
+vim ./SCOPe_intra_Foldseek.1.txt
+vim ./SCOPe_inter_Foldseek.1.txt
+query	target	fident	alnlen	evalue	bits	alntmscore	qtmscore	ttmscore	lddt	rmsd	prob
+
+
+
+#### test tool: Dali ####
+
+# intra pairs
+csv_file=./df_scope_intra_pairs.2.csv
+out_dir=./SCOPe_intra_Dali
+out_file=./SCOPe_intra_Dali.txt
+pdb_dir=./SCOPe_testset.3
+rm -rf ${out_dir} ${out_file} ; mkdir -p ${out_dir}/DAT ; cd ${out_dir}
+n=0
+total=$(wc -l < ${csv_file})
+while IFS=',' read -r domA domB; do
+	n=$((n+1))
+	/opt/DaliLite.v5/bin/import.pl --pdbfile ${pdb_dir}/${domA}.pdb --pdbid domA --dat ${out_dir}/DAT --clean > /dev/null 2>> ${out_dir}/dali_run.log
+	/opt/DaliLite.v5/bin/import.pl --pdbfile ${pdb_dir}/${domB}.pdb --pdbid domB --dat ${out_dir}/DAT --clean > /dev/null 2>> ${out_dir}/dali_run.log
+	n_dat=$(ls -1 DAT/*.dat 2>/dev/null | wc -l)
+	if [[ "$n_dat" -eq 2 ]]; then
+		cd1=$(ls DAT/domA*.dat | sed -E 's/DAT\/(domA.).dat/\1/g')
+		cd2=$(ls DAT/domB*.dat | sed -E 's/DAT\/(domB.).dat/\1/g')
+		/opt/DaliLite.v5/bin/dali.pl --cd1 ${cd1} --cd2 ${cd2} --dat1 ${out_dir}/DAT/ --dat2 ${out_dir}/DAT/ --clean > /dev/null 2>> ${out_dir}/dali_run.log
+		if [[ -f "${cd1}.txt" ]]; then
+			grep -E "^\s+1:  " ${cd1}.txt | awk -v a="${domA}" -v b="${domB}" '{print a, b, $3, $4, $5, $6, $7}' OFS='\t' >> ${out_file}
+		else
+			echo "WARNING: no output for pair ${domA},${domB}" >> ${out_dir}/dali_run.warning
+		fi
+	else
+		echo "WARNING: import failed for pair ${domA},${domB}" >> ${out_dir}/dali_run.warning
+	fi
+	rm -f ${cd1}.txt ${out_dir}/DAT/*.dat
+    if (( n % 100 == 0 )); then
+        echo "Progress: $n / $total pairs done"
+    fi
+done < ${csv_file}
+
+
+# inter pairs
+csv_file=./df_scope_inter_pairs.2.csv
+out_dir=./SCOPe_inter_Dali
+out_file=./SCOPe_inter_Dali.txt
+pdb_dir=./SCOPe_testset.3
+rm -rf ${out_dir} ${out_file} ; mkdir -p ${out_dir}/DAT ; cd ${out_dir}
+n=0
+total=$(wc -l < ${csv_file})
+while IFS=',' read -r domA domB; do
+	n=$((n+1))
+	/opt/DaliLite.v5/bin/import.pl --pdbfile ${pdb_dir}/${domA}.pdb --pdbid domA --dat ${out_dir}/DAT --clean > /dev/null 2>> ${out_dir}/dali_run.log
+	/opt/DaliLite.v5/bin/import.pl --pdbfile ${pdb_dir}/${domB}.pdb --pdbid domB --dat ${out_dir}/DAT --clean > /dev/null 2>> ${out_dir}/dali_run.log
+	n_dat=$(ls -1 DAT/*.dat 2>/dev/null | wc -l)
+	if [[ "$n_dat" -eq 2 ]]; then
+		cd1=$(ls DAT/domA*.dat | sed -E 's/DAT\/(domA.).dat/\1/g')
+		cd2=$(ls DAT/domB*.dat | sed -E 's/DAT\/(domB.).dat/\1/g')
+		/opt/DaliLite.v5/bin/dali.pl --cd1 ${cd1} --cd2 ${cd2} --dat1 ${out_dir}/DAT/ --dat2 ${out_dir}/DAT/ --clean > /dev/null 2>> ${out_dir}/dali_run.log
+		if [[ -f "${cd1}.txt" ]]; then
+			grep -E "^\s+1:  " ${cd1}.txt | awk -v a="${domA}" -v b="${domB}" '{print a, b, $3, $4, $5, $6, $7}' OFS='\t' >> ${out_file}
+		else
+			echo "WARNING: no output for pair ${domA},${domB}" >> ${out_dir}/dali_run.warning
+		fi
+	else
+		echo "WARNING: import failed for pair ${domA},${domB}" >> ${out_dir}/dali_run.warning
+	fi
+	rm -f ${cd1}.txt ${out_dir}/DAT/*.dat
+    if (( n % 100 == 0 )); then
+        echo "Progress: $n / $total pairs done"
+    fi
+done < ${csv_file}
+
+cd /Users/shc167/project/proj04/proj04.08; wc -l *_Dali.txt
+     325 SCOPe_inter_Dali.txt
+    4730 SCOPe_intra_Dali.txt
+    5055 total
+
+# add header
+vim SCOPe_intra_Dali.txt
+vim SCOPe_inter_Dali.txt
+pdbA	pdbB	Z	rmsd	lali	nres	%id
+
+
+
+#### test tool: GTalign ####
+docker start -ai BioInfo2
+
+mkdir -p ./SCOPe_intra_gtalign
+cd ./SCOPe_intra_gtalign
+gtalign --qrs=./SCOPe_testset.3/d1xrta1.pdb --rfs=./SCOPe_testset.3/d2ftwa1.pdb -o ./SCOPe_intra_gtalign/ --outfmt=1
+
+cut -f 1,2 ./SCOPe_intra_pairs_pred.2.txt > ./SCOPe_intra_pairs_sort.1.txt # rm header
+cut -f 1,2 ./SCOPe_inter_pairs_pred.2.txt > ./SCOPe_inter_pairs_sort.1.txt # rm header
+
+vim ~/project/proj04/proj04.08/run_parse_GTalign_inter.sh
+#!/bin/bash
+
+# ============================================================
+# Run GTalign on SCOPe inter-family/domain pairs
+# Parse GTalign JSON output into a TSV
+# ============================================================
+
+pair_list_file="./SCOPe_inter_pairs_sort.1.txt"
+pdb_dir="./SCOPe_testset.3"
+
+out_dir="./SCOPe_inter_GTalign"
+out_file="${out_dir}/SCOPe_inter_GTalign.tsv"
+log_file="${out_dir}/gtalign_run.log"
+warning_file="${out_dir}/gtalign_run.warning"
+
+# ------------------------------------------------------------
+# Initialize output
+# ------------------------------------------------------------
+
+rm -rf "${out_dir}"
+mkdir -p "${out_dir}"
+
+: > "${log_file}"
+: > "${warning_file}"
+
+# TSV header
+printf "%s\n" \
+"domA	domB	query_length	reference_length	tmscore_refn	tmscore_query	d0_refn	d0_query	rmsd	2tmscore_refn	2tmscore_query	n_identities	n_matched	n_gaps	n_aligned	query_from	query_to	refn_from	refn_to" \
+> "${out_file}"
+
+# ------------------------------------------------------------
+# Count pairs
+# ------------------------------------------------------------
+
+total=$(wc -l < "${pair_list_file}")
+n=0
+success=0
+failed=0
+
+# ------------------------------------------------------------
+# Process each pair
+# ------------------------------------------------------------
+
+while IFS=$'\t' read -r domA domB; do
+
+    n=$((n + 1))
+
+    # Unique directory for this pair
+    pair_out="${out_dir}/${domA}_${domB}"
+	mkdir -p "${pair_out}"
+
+    # GTalign JSON output
+    json_out="${pair_out}/${domA}__0.json"
+
+    # --------------------------------------------------------
+    # Run GTalign
+    # --------------------------------------------------------
+
+    gtalign --qrs="${pdb_dir}/${domA}.pdb" --rfs="${pdb_dir}/${domB}.pdb" --pre-score=0 -s 0 --speed=0 -o "${pair_out}" --outfmt=1 > /dev/null 2>> "${log_file}"
+    
+    status=$?
+
+    if [[ ${status} -ne 0 ]]; then
+        echo "WARNING: GTalign failed: ${domA},${domB}" \
+            >> "${warning_file}"
+
+        failed=$((failed + 1))
+        rm -rf "${pair_out}"
+        continue
+    fi
+
+    if [[ ! -f "${json_out}" ]]; then
+        echo "WARNING: JSON output missing: ${domA},${domB}" \
+            >> "${warning_file}"
+
+        failed=$((failed + 1))
+        rm -rf "${pair_out}"
+        continue
+    fi
+
+    # --------------------------------------------------------
+    # Parse JSON
+    #
+    # IMPORTANT:
+    # Use search_results[0].hit_record.alignment
+    # for the detailed alignment statistics.
+    # --------------------------------------------------------
+
+    result=$(jq -r '
+	    .gtalign_search.search_results[0].hit_record as $hit |
+        $hit.alignment as $a |
+
+        [
+            $hit.query_length,
+            $hit.reference_length,
+
+            $a.tmscore_refn,
+            $a.tmscore_query,
+
+            $a.d0_refn,
+            $a.d0_query,
+
+            $a.rmsd,
+
+            $a["2tmscore_refn"],
+            $a["2tmscore_query"],
+
+            $a.n_identities,
+            $a.n_matched,
+            $a.n_gaps,
+            $a.n_aligned,
+
+            $a.query_from,
+            $a.query_to,
+
+            $a.refn_from,
+            $a.refn_to
+
+        ] | @tsv
+    ' "${json_out}")
+
+    # --------------------------------------------------------
+    # Check parsed result
+    # --------------------------------------------------------
+
+    if [[ -z "${result}" || "${result}" == "null"* ]]; then
+
+        echo "WARNING: could not parse GTalign result: ${domA},${domB}" \
+            >> "${warning_file}"
+
+        failed=$((failed + 1))
+        rm -rf "${pair_out}"
+        continue
+    fi
+
+
+    # --------------------------------------------------------
+    # Write TSV
+    # --------------------------------------------------------
+
+    printf "%s\t%s\t%s\n" \
+        "${domA}" \
+        "${domB}" \
+        "${result}" \
+        >> "${out_file}"
+
+    success=$((success + 1))
+
+
+    # --------------------------------------------------------
+    # Remove per-pair JSON after successful parsing
+    # --------------------------------------------------------
+
+    rm -rf "${pair_out}"
+
+
+    # --------------------------------------------------------
+    # Progress
+    # --------------------------------------------------------
+
+    if (( n % 100 == 0 )); then
+        echo "Progress: ${n} / ${total} pairs | success=${success} failed=${failed}"
+    fi
+
+done < "${pair_list_file}"
+
+
+# ------------------------------------------------------------
+# Summary
+# ------------------------------------------------------------
+
+echo
+echo "=========================================="
+echo "GTalign finished"
+echo "=========================================="
+echo "Total pairs:   ${n}"
+echo "Successful:    ${success}"
+echo "Failed:        ${failed}"
+echo
+echo "TSV:"
+echo "  ${out_file}"
+echo
+echo "Log:"
+echo "  ${log_file}"
+echo
+echo "Warnings:"
+echo "  ${warning_file}"
+echo "=========================================="
+
+# END OF SCRIPT
+
+chmod +x ./run_parse_GTalign_inter.sh
+./run_parse_GTalign_inter.sh
+
+mv ./SCOPe_*_GTalign/SCOPe_*_GTalign.tsv ./
+
+
+
+#### test tool: GraSR ####
+conda activate grasr
+
+pdb_dir="./SCOPe_testset.3"
+out_dir="./SCOPe_GraSR"
+mkdir -p "${out_dir}"
+
+# cd to GraSR dir
+# Generate descriptors once for all pdbs
+python ./main.py -m saved_models -q "${pdb_dir}" -o "${out_dir}"
+
+# Then calculate all pairwise GraSR distances
+# cd to GraSR dir
+
+python - <<'PY'
+import pickle
+import torch
+from retrieval import len_scaling_cos_dist
+
+pair_list_file = "./SCOPe_inter_pairs_sort.1.txt"
+descriptor_file = "./SCOPe_GraSR/query_descriptors.pkl"
+output_file = "./SCOPe_GraSR/SCOPe_inter_GraSR.tsv"
+
+with open(descriptor_file, "rb") as f:
+    descriptors = pickle.load(f)
+print("Loaded descriptors:", len(descriptors))
+
+with open(pair_list_file) as f, open(output_file, "w") as out:
+    out.write("domA\tdomB\tgrasr_distance\n")
+    n = 0
+    for line in f:
+        line = line.rstrip("\n")
+        if not line:
+            continue
+        domA, domB = line.split("\t")[:2]
+        keyA = domA + ".pdb"
+        keyB = domB + ".pdb"
+        if keyA not in descriptors:
+            raise KeyError(f"Missing descriptor: {keyA}")
+        if keyB not in descriptors:
+            raise KeyError(f"Missing descriptor: {keyB}")
+        a = descriptors[keyA]
+        b = descriptors[keyB]
+        score = len_scaling_cos_dist(
+            torch.from_numpy(a[:-1]).reshape(1, -1),
+            torch.from_numpy(b[:-1]).reshape(1, -1),
+            [int(a[-1])],
+            [int(b[-1])]
+        ).item()
+        out.write(f"{domA}\t{domB}\t{score:.10f}\n")
+        n += 1
+        if n % 100 == 0:
+            print(f"Processed {n} pairs")
+print(f"Done: {n} pairs")
+print(f"Output: {output_file}")
+PY
+
+mv ./SCOPe_GraSR/SCOPe_*_GraSR.tsv ./
+
+
+
+#### test tool: FoldExplorer ####
+conda activate FoldExplorer
+
+pdb_dir="./SCOPe_testset.3"
+out_dir="./SCOPe_FoldExplorer"
+tmp_dir="./SCOPe_FoldExplorer_tmp"
+rm -rf "$out_dir" "$tmp_dir"
+mkdir -p "$out_dir" "$tmp_dir"
+
+# cd to FoldExplorer dir
+python extract.py -q "$pdb_dir" -tmp "$tmp_dir" -o "$out_dir"
+
+# cd to FoldExplorer dir
+
+python - <<'PY'
+import pickle
+import numpy as np
+
+pair_list_file = "./SCOPe_inter_pairs_sort.1.txt"
+descriptor_dir = "./SCOPe_FoldExplorer"
+output_file = "./SCOPe_FoldExplorer/SCOPe_inter_FoldExplorer.tsv"
+
+# Load all descriptor files
+descriptors = {}
+
+for filename in ["descriptors_1.pkl", "descriptors_2.pkl"]:
+    path = f"{descriptor_dir}/{filename}"
+    with open(path, "rb") as f:
+        d = pickle.load(f)
+    print(f"Loaded {filename}: {len(d)} structures")
+    descriptors.update(d)
+
+print("Total descriptors:", len(descriptors))
+
+# Normalize all descriptors once.
+# Then cosine similarity is simply the dot product.
+normalized = {
+    name: desc / np.linalg.norm(desc)
+    for name, desc in descriptors.items()
+}
+
+n = 0
+missing = 0
+
+with open(pair_list_file) as f, open(output_file, "w") as out:
+    out.write("domA\tdomB\tfoldexplorer_cosine_similarity\n")
+    for line in f:
+        line = line.rstrip("\n")
+        if not line:
+            continue
+        fields = line.split("\t")
+        domA = fields[0]
+        domB = fields[1]
+        keyA = domA + ".pdb"
+        keyB = domB + ".pdb"
+        if keyA not in normalized:
+            print("Missing descriptor:", keyA)
+            missing += 1
+            continue
+        if keyB not in normalized:
+            print("Missing descriptor:", keyB)
+            missing += 1
+            continue
+        score = np.dot(normalized[keyA], normalized[keyB])
+        out.write(f"{domA}\t{domB}\t{score:.10f}\n")
+        n += 1
+        if n % 500 == 0:
+            print(f"Processed {n} pairs")
+print()
+print(f"Pairs scored: {n}")
+print(f"Missing descriptors: {missing}")
+print(f"Output: {output_file}")
+PY
+
+head ./SCOPe_FoldExplorer/*.tsv
+==> ./SCOPe_FoldExplorer/SCOPe_inter_FoldExplorer.tsv <==
+domA	domB	foldexplorer_cosine_similarity
+d1914a2	d2apla1	0.2022379041
+d1a0aa_	d1uana_	0.0257639270
+d1eb6a_	d1a0ia2	0.2165085673
+d1a0pa1	d1kzqa1	0.1277507097
+d1a0pa2	d1vpta_	0.2065835297
+d2ehza2	d1a0tp_	0.1816380620
+d1a1ia1	d2q5we1	-0.0025607101
+d1a1xa_	d6ly5a_	0.0946709663
+d5y5sh1	d1a1yi_	0.0076887514
+
+==> ./SCOPe_FoldExplorer/SCOPe_intra_FoldExplorer.tsv <==
+domA	domB	foldexplorer_cosine_similarity
+d1914a1	d1914a2	0.3325369358
+d1a04a1	d1fsea_	0.9033336639
+d1a0ia1	d1x9na2	0.2744151950
+d1fvia2	d1a0ia2	0.8549009562
+d1ae9a_	d1a0pa2	0.7472042441
+d1a1va1	d1yksa2	0.3188448548
+d1a5ja2	d2cjja1	0.6294467449
+d1a5ta1	d1jr3a1	0.8409949541
+d2p65a_	d1a5ta2	0.5358608961
+
+mv ./SCOPe_FoldExplorer/SCOPe_*_FoldExplorer.tsv ./
+
+
+#### test tool: LoL-align ####
+# packaged with foldseek, monomer mode
+mkdir -p ./lolalign_test
+cd ./SCOPe_testset.3/
+foldseek easy-search d7m32a1.pdb d7m32a2.pdb ./lolalign_test/results.tsv ./lolalign_test/tmp --alignment-type 3 --lolalign-multidomain 0 --format-output "query,target,fident,alnlen,evalue,bits,alntmscore,qtmscore,ttmscore,lddt,rmsd,prob"
+cat ./lolalign_test/results.tsv
+d7m32a1	d7m32a2	0.069	225	1.720E-01	0.0173	2.592E-01	1.683E-01	1.575E-01	3.237E-01	5.020E+00	0.0173
+rm -rf ./lolalign_test
+
+# Run LoL-align for intra pairs
+pair_list_file=./SCOPe_intra_pairs_sort.1.txt
+out_dir=./SCOPe_intra_lolalign.1
+tmp_dir=./lolalign_tmp
+mkdir -p ${out_dir} ${tmp_dir}
+cd ./SCOPe_testset.3
+fmt="query,target,fident,alnlen,evalue,bits,alntmscore,qtmscore,ttmscore,lddt,rmsd,prob"
+n=0
+total=$(wc -l < ${pair_list_file})
+while IFS=$'\t' read -r domA domB; do
+	n=$((n+1))
+	outfile="${out_dir}/lolalign_${domA}_${domB}.txt"
+	foldseek easy-search "${domA}.pdb" "${domB}.pdb" "${outfile}" "${tmp_dir}" -e 1000000 --alignment-type 3 --lolalign-multidomain 0 --format-output "${fmt}" -v 1 2>> ./lolalign_run.log
+    if (( n % 100 == 0 )); then
+        echo "Progress: $n / $total pairs done"
+    fi
+done < ${pair_list_file}
+rm -rf ${tmp_dir}
+
+
+# Run LoL-align for inter pairs
+pair_list_file=./SCOPe_inter_pairs_sort.1.txt
+out_dir=./SCOPe_inter_lolalign.1
+tmp_dir=./lolalign_tmp
+mkdir -p ${out_dir} ${tmp_dir}
+cd ./SCOPe_testset.3
+fmt="query,target,fident,alnlen,evalue,bits,alntmscore,qtmscore,ttmscore,lddt,rmsd,prob"
+n=0
+total=$(wc -l < ${pair_list_file})
+while IFS=$'\t' read -r domA domB; do
+	n=$((n+1))
+	outfile="${out_dir}/lolalign_${domA}_${domB}.txt"
+	foldseek easy-search "${domA}.pdb" "${domB}.pdb" "${outfile}" "${tmp_dir}" -e 1000000 --alignment-type 3 --lolalign-multidomain 0 --format-output "${fmt}" -v 1 2>> ./lolalign_run.log
+    if (( n % 100 == 0 )); then
+        echo "Progress: $n / $total pairs done"
+    fi
+done < ${pair_list_file}
+rm -rf ${tmp_dir}
+
+
+# check and concat result
+cat ./lolalign_run.log # empty
+cd ./SCOPe_intra_lolalign.1; ls -1 lolalign_*.txt | wc -l # 5000
+cd ./SCOPe_inter_lolalign.1; ls -1 lolalign_*.txt | wc -l # 5000
+
+cd ./SCOPe_intra_lolalign.1; cat lolalign_*.txt > ./SCOPe_intra_lolalign.1.txt ; wc -l ./SCOPe_intra_lolalign.1.txt
+    4743 ./SCOPe_intra_lolalign.1.txt
+
+cd ./SCOPe_inter_lolalign.1; cat lolalign_*.txt > ./SCOPe_inter_lolalign.1.txt ; wc -l ./SCOPe_inter_lolalign.1.txt
+    2136 ./SCOPe_inter_lolalign.1.txt
+
+# add header
+vim ./SCOPe_intra_lolalign.1.txt
+vim ./SCOPe_inter_lolalign.1.txt
+query	target	fident	alnlen	evalue	bits	alntmscore	qtmscore	ttmscore	lddt	rmsd	prob
