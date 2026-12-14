@@ -19,9 +19,14 @@ This study develops a homology detection method based on protein structure simil
 
 - Detect homologous domains in proteomes
     - Folder: [Detect_homolog_TED](Detect_homolog_TED/)
-    - Related results: Figure 2, 3
+    - Related results: Figures 2 & 3
 
 
 - Lookup CATH domain annotation
     - Folder: [CATH_annotation](CATH_annotation/)
     - Related results: Figure 4
+
+
+- Examples of high-scoring FPs and low-scoring FNs
+    - Folder: [FPs_FNs](FPs_FNs/)
+    - Related results: Figure S1 & S2

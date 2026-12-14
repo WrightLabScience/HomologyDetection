@@ -1,0 +1,87 @@
+Analysis_FPs_FNs.txt
+
+Shu-Ting Cho <shutingcho@pitt.edu>
+
+# FigS1&2. Check model failure mode
+## high-scoring FPs
+## low-scoring FNs
+# Align 3D strucutre in RCSB PDB webtool
+
+
+# prediction result: all_pairs.tsv
+# pred score threshold: 0.95
+
+
+wc -l all_pairs.tsv
+   17201 all_pairs.tsv
+
+# intra (homolog) and inter (nonhomolog) list:
+wc -l ./out_int*
+	8601 ./out_inter_pairs_v3.txt
+	8601 ./out_intra_pairs_v3.txt
+   17202 total
+
+df_inter <- read.table('./out_inter_pairs_v3.txt', sep='\t', header=TRUE, comment.char='')
+df_intra <- read.table('./out_intra_pairs_v3.txt', sep='\t', header=TRUE, comment.char='')
+df_pred <- read.table('all_pairs.tsv', sep='\t', header=TRUE, comment.char='')
+
+df_FP <- df_pred[df_pred$homology=='FALSE' & df_pred$pred>=0.95, ]
+df_FN <- df_pred[df_pred$homology=='TRUE' & df_pred$pred<0.95, ]
+
+df_FP <- df_FP[order(df_FP$pred, decreasing=TRUE),]
+df_FN <- df_FN[order(df_FN$pred, decreasing=FALSE),]
+
+head(df_FP[,c("PDBS", "PDBL", "homology", "TMmin", "localpid", "pred")], n=10)
+#         PDBS    PDBL homology   TMmin  localpid      pred
+# 7580 4jpbB00 4i4tE01    FALSE 0.67508 10.714286 0.9997216
+# 493  3eyrA00 1ewfA02    FALSE 0.45825  5.882353 0.9956931
+# 3435 2iw0A01 5kbpA01    FALSE 0.51505  8.465608 0.9936574
+# 3527 2jvzA01 5mmjv00    FALSE 0.53031  7.246377 0.9902550
+# 906  1iruI00 2pvaA00    FALSE 0.42187  8.092486 0.9895267
+# 3925 2obdA02 2obdA01    FALSE 0.44396 10.457516 0.9841229
+# 4689 2ygqA02 4bsoA00    FALSE 0.37650 22.807018 0.9835258
+# 6220 2dzmA01 3onhA01    FALSE 0.41440  8.333333 0.9746872
+# 5342 3f4lA01 4nmkA02    FALSE 0.40559  9.677419 0.9740641
+# 3011 2ds5A00 3kdeC01    FALSE 0.32968 36.666667 0.9691955
+
+head(df_FN[,c("PDBS", "PDBL", "homology", "TMmin", "localpid", "pred")], n=10)
+#          PDBS    PDBL homology   TMmin  localpid         pred
+# 11913 2igtA02 1o7dC02     TRUE 0.23263  4.347826 0.0003254310
+# 13765 2r7fA03 3fi7A02     TRUE 0.23822  0.000000 0.0007706750
+# 16958 1gpzA02 5lpeB02     TRUE 0.12747  0.000000 0.0009284398
+# 16526 2awnC02 4v19000     TRUE 0.20219  2.500000 0.0010745530
+# 8970  4gc1A02 1dlpF02     TRUE 0.24852  9.090909 0.0022329049
+# 9355  1hx2A00 1haeA00     TRUE 0.19960  5.714286 0.0032614190
+# 14264 3kyqA02 1jthA00     TRUE 0.24286 11.764706 0.0035848160
+# 9616  1k2fA02 1borA00     TRUE 0.23420 17.857143 0.0037578535
+# 9215  1g29102 1qzgA00     TRUE 0.12437 15.384615 0.0038940587
+# 8727  1i07A00 1b3qB03     TRUE 0.27107 11.428571 0.0042166826
+ 
+
+# go to https://www.rcsb.org/alignment, upload PDB files from dompdb/
+
+Rscript score_percentile.1.r FNs/ 'fasta' 1000
+# file	names	PID	score	percentile
+# sequence_alignment_1g29102_1qzgA00.fasta	1g29102.pdb.A	1qzgA00.pdb.A	0.222222222222222	-2.48879999999999	63.6 
+# sequence_alignment_1gpzA02_5lpeB02.fasta	1gpzA02.pdb.A	5lpeB02.pdb.A	0.105263157894737	23.8306	81.5 
+# sequence_alignment_1hx2A00_1haeA00.fasta	1hx2A00.pdb.A	1haeA00.pdb.A	0.323529411764706	57.0081	64.4 
+# sequence_alignment_1i07A00_1b3qB03.fasta	1i07A00.pdb.A	1b3qB03.pdb.A	0.210526315789474	25.8689	88.2 
+# sequence_alignment_1k2fA02_1borA00.fasta	1k2fA02.pdb.A	1borA00.pdb.A	0.254901960784314	54.6003	56.3 
+# sequence_alignment_2awnC02_4v19000.fasta	2awnC02.pdb.A	4v19000.pdb.A	0.21875	13.9843	24.6 
+# sequence_alignment_2igtA02_1o7dC02.fasta	2igtA02.pdb.A	1o7dC02.pdb.A	0.213114754098361	18.3396	58.5 
+# sequence_alignment_2r7fA03_3fi7A02.fasta	2r7fA03.pdb.A	3fi7A02.pdb.A	0.19047619047619	-4.2528	35.9 
+# sequence_alignment_3kyqA02_1jthA00.fasta	3kyqA02.pdb.A	1jthA00.pdb.A	0.191489361702128	31.5528	50.1 
+# sequence_alignment_4gc1A02_1dlpF02.fasta	4gc1A02.pdb.A	1dlpF02.pdb.A	0.291139240506329	72.8817	98.1 
+
+Rscript score_percentile.1.r FPs/ 'fasta' 1000
+# file	names	PID	score	percentile
+# sequence_alignment_1iruI00_2pvaA00.fasta	1iruI00.pdb.A	2pvaA00.pdb.A	0.229885057471264	69.6646	65.6 
+# sequence_alignment_2ds5A00_3kdeC01.fasta	2ds5A00.pdb.A	3kdeC01.pdb.A	0.325	53.2528	95.3 
+# sequence_alignment_2dzmA01_3onhA01.fasta	2dzmA01.pdb.A	3onhA01.pdb.A	0.296296296296296	28.5169	41.5 
+# sequence_alignment_2iw0A01_5kbpA01.fasta	2iw0A01.pdb.A	5kbpA01.pdb.A	0.194312796208531	81.0786000000001	73.8 
+# sequence_alignment_2jvzA01_5mmjv00.fasta	2jvzA01.pdb.A	5mmjv00.pdb.A	0.16	10.1367	12.2 
+# sequence_alignment_2obdA02_2obdA01.fasta	2obdA02.pdb.A	2obdA01.pdb.A	0.230769230769231	48.3071	43.3 
+# sequence_alignment_2ygqA02_4bsoA00.fasta	2ygqA02.pdb.A	4bsoA00.pdb.A	0.341772151898734	166.2066	99 
+# sequence_alignment_3eyrA00_1ewfA02.fasta	3eyrA00.pdb.A	1ewfA02.pdb.A	0.22875816993464	25.182	22.7 
+# sequence_alignment_3f4lA01_4nmkA02.fasta	3f4lA01.pdb.A	4nmkA02.pdb.A	0.241758241758242	31.9932	37.8 
+# sequence_alignment_4jpbB00_4i4tE01.fasta	4jpbB00.pdb.A	4i4tE01.pdb.A	0.228571428571429	46.0606	51.1 
