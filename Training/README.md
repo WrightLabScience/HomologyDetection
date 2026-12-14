@@ -1,4 +1,4 @@
-# Generate training data for homology detection.
+# Generate training data for homology detection
 
 Related results: Figure 1
 

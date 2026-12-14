@@ -1,4 +1,4 @@
-# Detect homology between TED domain pairs in proteomes.
+# Detect homology between TED domain pairs in proteomes
 
 Related results: Figure 2 & 3
 

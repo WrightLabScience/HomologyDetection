@@ -1,4 +1,4 @@
-# Show examples of high-scoring false positives and low-scoring false negatives in the training set.
+# Show examples of high-scoring false positives and low-scoring false negatives in the training set
 
 Related results: Figure S1 & S2
 
