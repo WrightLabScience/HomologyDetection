@@ -5,6 +5,7 @@ Notes, scripts, and dataset used in the manuscript:
 
 This study develops a homology detection method based on protein structure similarity. The results reveal that proteomes contain more redundancy than previously appreciated, and domain family sizes display consistent deviations from pure power-law distributions.
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25190303.svg)](https://doi.org/10.5281/zenodo.25190303)
 
 
 - Construct training data from CATH domain database
