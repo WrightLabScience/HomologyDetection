@@ -12,7 +12,7 @@ Notes for where to download dataset from public source, how to used the provided
 
 ## Results:
 - [FigS1.high_score_FPs.v3.svg](FigS1.high_score_FPs.v3.svg) - Figure S1. Top ten highest scoring false positive predictions
-- [FigS2.low_score_FNs.v3.svg](FigS1.low_score_FNs.v3.svg) - Figure S2. Top ten lowest scoring false negative predictions
+- [FigS2.low_score_FNs.v3.svg](FigS2.low_score_FNs.v3.svg) - Figure S2. Top ten lowest scoring false negative predictions
 
 
 ## Scripts:
