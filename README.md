@@ -13,7 +13,7 @@ This study develops a homology detection method based on protein structure simil
 
 
 - Train the model for homology detection
-    - Note/Script: [FigGLM_v1.R](FigGLM_v1.R)
+    - Note/Script: [FitGLM_v1.R](FitGLM_v1.R)
     - Related results: Figure 1 & S4, Table S1 & S2
 
 
